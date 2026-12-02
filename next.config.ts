@@ -6,6 +6,10 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   poweredByHeader: false,
   serverExternalPackages: ["pg"],
+  experimental: {
+    serverActions: { bodySizeLimit: "10mb" },
+    proxyClientMaxBodySize: "10mb",
+  },
 };
 
 export default nextConfig;

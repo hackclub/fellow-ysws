@@ -6,6 +6,7 @@ import { aidClaims, applications, programBans, users } from "@/db/schema";
 import { decrypt, encrypt, hcIdHash } from "@/lib/crypto";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { lockUser, type Tx } from "@/lib/locks";
+import { suppress, unsuppressDeleted } from "@/lib/outreach/queue";
 import { isTiedPartner, lockForApplication, onPendingDelete, teamForSubmit } from "@/lib/teams/service";
 import {
   eligibleProjects,
@@ -23,7 +24,10 @@ import {
   type ApplicationKind,
   type ApplicationStatus,
   type FieldErrors,
+  type ProjectContent,
 } from "./shared";
+import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
+import { SCREENSHOT_REQUIRED } from "@/lib/screenshots/upload";
 import { checkYouTubeVideo } from "./youtube";
 
 
@@ -144,6 +148,7 @@ export async function submitApplication(
   hackatimeToken: string | null,
   /** The team version the form showed, or null if it showed no team. */
   teamVersion: number | null = null,
+  screenshot: File | null = null,
 ): Promise<SubmitResult> {
   const checked = validateApplication(input);
   if (!checked.ok) return checked;
@@ -179,9 +184,13 @@ export async function submitApplication(
     return { ok: false, errors: { videoUrl: "we couldn't reach youtube to check your video. try again in a minute" } };
   }
 
+  const prepared = kind === "project" ? await prepareScreenshot(screenshot) : { ok: true as const, uploaded: null };
+  if (!prepared.ok) return { ok: false, errors: { screenshot: prepared.error } };
+  const { uploaded } = prepared;
+
   const id = randomUUID();
   const hash = hcIdHash(user.hcId);
-  return db().transaction(async (tx) => {
+  return cleanupScreenshot(uploaded, () => db().transaction<SubmitResult>(async (tx) => {
     await lockUser(tx, user.id);
     if (await isBanned(tx, user.id)) {
       return { ok: false, errors: { form: "you can't apply to FELLOWS FUND™" } } as SubmitResult;
@@ -195,6 +204,14 @@ export async function submitApplication(
     const live = await liveRow(user.id, tx);
     if (live && !canReplace(live.status)) {
       return { ok: false, errors: { form: "you've already applied. check your submission for its status" } } as SubmitResult;
+    }
+    if (kind === "project") {
+      const previous = live?.kind === "project" && !uploaded
+        ? decrypt<ProjectContent>(live.contentEnc, contentBinding(live.id)).screenshotKey
+        : undefined;
+      const key = uploaded ?? previous;
+      if (!key) return { ok: false, errors: { screenshot: SCREENSHOT_REQUIRED } };
+      content.screenshotKey = key;
     }
     if (kind === "aid") {
       const [claim] = await tx.select().from(aidClaims).where(eq(aidClaims.hcIdHash, hash)).limit(1);
@@ -216,7 +233,7 @@ export async function submitApplication(
     if (kind === "project" && feeMode === "each_pays") {
       // Each person pays 2 hours from their own project, saved by each partner in their own session.
       const partners = team.members.filter((m) => m.role === "partner");
-      const waiting = partners.filter((m) => !m.project).map((m) => m.name);
+      const waiting = partners.filter((m) => !m.project?.content.screenshotKey).map((m) => m.name);
       if (waiting.length) {
         return {
           ok: false,
@@ -247,6 +264,8 @@ export async function submitApplication(
       }
     }
     if (kind === "aid") await tx.insert(aidClaims).values({ hcIdHash: hash }).onConflictDoNothing();
+    // Submitting again lifts an earlier delete's DM opt-out (a STOP reply stays).
+    await unsuppressDeleted(tx, hash);
     // The live-application index isn't deferrable: retire the old row (pointing at itself)
     // before inserting, then point it at its replacement.
     if (live) await tx.update(applications).set({ supersededById: live.id }).where(eq(applications.id, live.id));
@@ -270,8 +289,8 @@ export async function submitApplication(
     }
     if (live) await tx.update(applications).set({ supersededById: id }).where(eq(applications.id, live.id));
     await recordFunnelEvent("submitted", { userId: user.id, meta: { kind }, dedupeKey: `submitted:${id}` }, tx);
-    return { ok: true, id } as SubmitResult;
-  });
+    return { ok: true, id };
+  }));
 }
 
 export type DeleteResult = { ok: true } | { ok: false; reason: "not_found" | "decided" };
@@ -296,6 +315,8 @@ export async function deleteApplication(user: Applicant): Promise<DeleteResult> 
     // Back to "Needs changes": the team reopens. Otherwise (no predecessor, or a reapplication
     // after a cut, whose old team was already released) the new team is dissolved.
     await onPendingDelete(tx, live.teamId, prev?.status === "rejected_malformed");
+    // Whoever deletes gets no more Slack DMs until they submit again. Their partners are unaffected.
+    await suppress(tx, hcIdHash(user.hcId), "deleted");
     return { ok: true } as const;
   });
 }

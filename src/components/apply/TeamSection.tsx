@@ -100,7 +100,7 @@ export function TeamSection({
                   {eachPays && m.role === "partner" && (
                     <span className="small muted" data-testid={`ready-${m.userId}`}>
                       {" "}
-                      · {team.readyPartnerIds.includes(m.userId) ? "project added ✓" : "no project yet"}
+                      · {team.readyPartnerIds.includes(m.userId) ? "project added ✓" : team.partnersMissingScreenshots?.includes(m.userId) ? "needs to re-save with a screenshot" : "no project yet"}
                     </span>
                   )}
                 </span>

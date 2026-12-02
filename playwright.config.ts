@@ -29,6 +29,17 @@ export default defineConfig({
       AIRTABLE_PAT: "pat-e2e",
       AIRTABLE_APP_NAME: "appE2E",
       AIRTABLE_TABLE_NAME: "tblE2E",
+      R2_ACCOUNT_ID: "e2e",
+      R2_ACCESS_KEY_ID: "e2e-access",
+      R2_SECRET_ACCESS_KEY: "e2e-secret",
+      R2_BUCKET: "test-bucket",
+      R2_ENDPOINT: `http://localhost:${PORT}/test-oauth/r2`,
+      R2_PUBLIC_URL: `http://localhost:${PORT}/test-oauth/r2/test-bucket`,
+      // Override .env so e2e runs never post to the real Slack.
+      SLACK_API_URL: `http://localhost:${PORT}/test-oauth/slack/api`,
+      SLACK_USER_TOKEN: "xoxp-e2e",
+      // The sender stays off in e2e (a local .env may turn it on); tests that need it run it directly.
+      SLACK_WORKER: "off",
       HACKCLUB_AUTH_EXTRA_SCOPES: "",
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://fellows:fellows@localhost:5443/fellows_test",
     },

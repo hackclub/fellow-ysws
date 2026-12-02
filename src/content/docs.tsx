@@ -87,7 +87,7 @@ export const docSections: DocSection[] = [
           <span className="card-title">With a project</span>
           <ul className="bullets small">
             <li>a project with 2+ hours on <a href="#hackatime" className="doc-link">Hackatime</a>.</li>
-            <li>its code on GitHub, plus a link we can try.</li>
+            <li>its code on GitHub, a link we can try, and a screenshot of the project.</li>
             <li>a <a href="#the-video" className="doc-link">1 minute video</a>.</li>
             <li>costs <a href="#the-fee" className="doc-link">2 hours per person</a> on your team. you pay it all, or everyone pays their own.</li>
           </ul>
@@ -118,7 +118,7 @@ export const docSections: DocSection[] = [
           <span className="doc-lead">it doesn&apos;t have to be your startup.</span> a game, a tool, a website: anything you&apos;ve built counts.
         </li>
         <li>
-          <span className="doc-lead">we look at the real thing.</span> your code on GitHub, and a live link we can actually use.
+          <span className="doc-lead">we look at the real thing.</span> your code on GitHub, a live link we can actually use, and a public screenshot.
         </li>
         <li>
           <span className="doc-lead">time, not money.</span> charging hours instead of dollars keeps the program sustainable. we&apos;ve realized that people that instead of having people write an essay on why they are deserving, we can filter out low quality applications by making people have to actually build something in order to apply
@@ -261,6 +261,33 @@ export const docSections: DocSection[] = [
           <dd>not this time. you can apply again with a new application.</dd>
         </dl>
         <p className="notice small">faking hours gets you banned from Fellows Fund™.</p>
+      </>
+    ),
+  },
+  {
+    id: "ship-your-prototype",
+    label: "Shipping your prototype",
+    title: "Shipping your prototype",
+    body: (
+      <>
+        <ul className="bullets">
+          <li>once you&apos;re accepted, you reship your prototype every week (or more often) from your submissions page.</li>
+          <li>a ship is like a shipped project: a github repo, somewhere we can try it, a screenshot and a description. no video.</li>
+          <li>every ship needs at least 10 hours of new <a href="#hackatime" className="doc-link">hackatime</a> time per person on your team: 4 people means 40 hours.</li>
+          <li>everyone adds their own hours from their own hackatime. the founder writes the ship and chooses how many of each person&apos;s hours go in; the rest wait for the next ship.</li>
+          <li>hours only count once. time you already counted (when you applied, or in an approved ship) doesn&apos;t count again.</li>
+          <li>one ship is reviewed at a time. ships are permanent: once submitted, they can&apos;t be changed or deleted.</li>
+        </ul>
+        <dl className="doc-statuses">
+          <dt>Under review</dt>
+          <dd>we&apos;re looking at it.</dd>
+          <dt>Needs changes</dt>
+          <dd>read our note, fix it, and submit the same ship again.</dd>
+          <dt>Shipped</dt>
+          <dd>approved. those hours are counted.</dd>
+          <dt>Rejected</dt>
+          <dd>read why, then ship again. a rejected ship doesn&apos;t use up anyone&apos;s hours.</dd>
+        </dl>
       </>
     ),
   },

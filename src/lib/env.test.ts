@@ -27,4 +27,22 @@ describe("parseEnv", () => {
   it("rejects malformed ENCRYPTION_KEYS", () => {
     expect(() => parseEnv({ ...valid, ENCRYPTION_KEYS: "not json" })).toThrow(/ENCRYPTION_KEYS/);
   });
+
+  it("treats the Slack token as optional and requires a user token when set", () => {
+    const unset = { ...valid };
+    delete unset.SLACK_USER_TOKEN;
+    expect(parseEnv(unset).SLACK_USER_TOKEN).toBeUndefined();
+    expect(parseEnv({ ...valid, SLACK_USER_TOKEN: "" }).SLACK_USER_TOKEN).toBeUndefined();
+    expect(parseEnv({ ...valid, SLACK_USER_TOKEN: "xoxp-1-abc" }).SLACK_USER_TOKEN).toBe("xoxp-1-abc");
+    expect(() => parseEnv({ ...valid, SLACK_USER_TOKEN: "xoxb-1-abc" })).toThrow(/SLACK_USER_TOKEN: must be a Slack user token/);
+  });
+
+  it("keeps the outreach sender off unless SLACK_WORKER=on", () => {
+    const unset = { ...valid };
+    delete unset.SLACK_WORKER;
+    expect(parseEnv(unset).SLACK_WORKER).toBe("off");
+    expect(parseEnv({ ...valid, SLACK_WORKER: "" }).SLACK_WORKER).toBe("off");
+    expect(parseEnv({ ...valid, SLACK_WORKER: "on" }).SLACK_WORKER).toBe("on");
+    expect(() => parseEnv({ ...valid, SLACK_WORKER: "yes" })).toThrow(/SLACK_WORKER/);
+  });
 });

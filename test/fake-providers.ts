@@ -14,7 +14,42 @@ export const fake = {
   airtable: [] as { id: string; fields: Record<string, unknown> }[],
   /** Set to make the next Airtable create fail with this status. */
   airtableFailStatus: null as number | null,
+  /** Fake Slack: the token owner, opened conversations and posted messages. */
+  slack: {
+    ownerId: "UADMIN",
+    opened: [] as string[][],
+    posts: [] as { channel: string; text: string }[],
+    /** Set to make the next chat.postMessage fail with this Slack error code. */
+    failNext: null as string | null,
+    /** Set to make every chat.postMessage fail with this Slack error code until cleared. */
+    failAll: null as string | null,
+    /** Set to make every conversations.history fail with this Slack error code (e.g. missing_scope). */
+    historyError: null as string | null,
+    /** Every message per channel, oldest first: the owner's posts plus scripted replies. */
+    history: new Map<string, { user: string; text: string; ts: string }[]>(),
+    historyCalls: [] as { channel: string; oldest: string }[],
+    seq: 0,
+  },
+  /** Scripts a reply from `user` in a DM channel, as if they typed it in Slack. */
+  slackReply(channel: string, user: string, text: string) {
+    const ts = `${++this.slack.seq}.0001`;
+    const list = this.slack.history.get(channel) ?? [];
+    list.push({ user, text, ts });
+    this.slack.history.set(channel, list);
+    return ts;
+  },
   reset() {
+    this.slack = {
+      ownerId: "UADMIN",
+      opened: [],
+      posts: [],
+      failNext: null,
+      failAll: null,
+      historyError: null,
+      history: new Map(),
+      historyCalls: [],
+      seq: 0,
+    };
     this.youtubeDown = false;
     this.identities.clear();
     this.tokens.clear();
@@ -76,6 +111,50 @@ async function handle(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     const created = body.records.map((r) => ({ id: `rec${String(fake.airtable.length + 1).padStart(14, "0")}`, fields: r.fields }));
     for (const r of created) fake.airtable.push(r);
     return json({ records: created.map((r) => ({ id: r.id, createdTime: new Date().toISOString(), fields: r.fields })) });
+  }
+  if (url.host === "slack.test") {
+    if (auth !== "xoxp-test") return json({ ok: false, error: "invalid_auth" });
+    const form = new URLSearchParams(await req.text());
+    if (url.pathname === "/api/auth.test") return json({ ok: true, user_id: fake.slack.ownerId });
+    if (url.pathname === "/api/conversations.open") {
+      const ids = (form.get("users") ?? "").split(",").filter(Boolean);
+      fake.slack.opened.push(ids);
+      return json({ ok: true, channel: { id: ids.length > 1 ? `G-${ids.join("-")}` : `D-${ids[0]}` } });
+    }
+    if (url.pathname === "/api/chat.postMessage") {
+      if (fake.slack.failNext || fake.slack.failAll) {
+        const error = fake.slack.failNext ?? fake.slack.failAll;
+        fake.slack.failNext = null;
+        return json({ ok: false, error });
+      }
+      const channel = form.get("channel") ?? "";
+      const text = form.get("text") ?? "";
+      fake.slack.posts.push({ channel, text });
+      const ts = `${++fake.slack.seq}.0001`;
+      const list = fake.slack.history.get(channel) ?? [];
+      list.push({ user: fake.slack.ownerId, text, ts });
+      fake.slack.history.set(channel, list);
+      return json({ ok: true, ts });
+    }
+    if (url.pathname === "/api/conversations.history") {
+      if (fake.slack.historyError) return json({ ok: false, error: fake.slack.historyError });
+      const channel = form.get("channel") ?? "";
+      const oldest = form.get("oldest") ?? "0";
+      fake.slack.historyCalls.push({ channel, oldest });
+      const limit = Number(form.get("limit") ?? "100");
+      const offset = Number(form.get("cursor") || "0");
+      // Like Slack: newest first, strictly after `oldest`, paged with a cursor.
+      const after = (fake.slack.history.get(channel) ?? []).filter((m) => Number(m.ts) > Number(oldest)).reverse();
+      const page = after.slice(offset, offset + limit);
+      const more = after.length > offset + limit;
+      return json({
+        ok: true,
+        messages: page.map((m) => ({ type: "message", ...m })),
+        has_more: more,
+        response_metadata: { next_cursor: more ? String(offset + limit) : "" },
+      });
+    }
+    return json({ ok: false, error: "unknown_method" });
   }
   if (url.pathname === "/oembed") {
     if (fake.youtubeDown) throw new TypeError("network down");

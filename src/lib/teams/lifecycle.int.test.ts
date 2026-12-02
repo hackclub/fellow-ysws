@@ -1,3 +1,5 @@
+import "../../../test/fake-screenshots";
+import { withScreenshot } from "../../../test/screenshot-fixture";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db";
@@ -10,7 +12,8 @@ import { fake, installFakeProviders } from "../../../test/fake-providers";
 
 vi.mock("next/headers", async () => (await import("../../../test/cookie-jar")).nextHeadersMock());
 const t = await import("./service");
-const { submitApplication, deleteApplication, getApplicantState } = await import("@/lib/applications/service");
+const { submitApplication: submitRaw, deleteApplication, getApplicantState } = await import("@/lib/applications/service");
+const submitApplication = withScreenshot(submitRaw);
 const { decide, getApplicationDetail } = await import("@/lib/admin/service");
 
 beforeEach(async () => {

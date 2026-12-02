@@ -1,13 +1,17 @@
 import { funnelReport, parseRange, STEP_LABEL } from "@/lib/admin/funnel";
 import { ADMIN_LABEL, type ApplicationStatus } from "@/lib/applications/shared";
 import { requireAdmin } from "@/lib/auth/guards";
+import { CampaignComposer } from "@/components/admin/CampaignComposer";
+import { listCampaigns } from "@/lib/outreach/campaigns";
+import { SEGMENT_LABEL, SEGMENTS } from "@/lib/outreach/segments";
+import { getOutreachStatus } from "@/lib/outreach/worker";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 export default async function FunnelPage({ searchParams }: PageProps<"/admin/funnel">) {
   await requireAdmin("/admin/funnel");
   const { from, to } = parseRange(await searchParams);
-  const report = await funnelReport(from, to);
+  const [report, campaigns, status] = await Promise.all([funnelReport(from, to), listCampaigns(), getOutreachStatus()]);
   const max = Math.max(1, ...report.steps.map((s) => s.people));
   const lastDay = new Date(to.getTime() - 86_400_000);
 
@@ -75,6 +79,79 @@ export default async function FunnelPage({ searchParams }: PageProps<"/admin/fun
           ))}
         </div>
       </div>
+
+      <section className="stack" style={{ gap: 16 }} aria-labelledby="outreach-title">
+        <h2 id="outreach-title">Slack outreach.</h2>
+        <p className="small muted" data-testid="outreach-status">
+          {outreachStatusLine(status)}
+        </p>
+        <CampaignComposer
+          segments={SEGMENTS.map((value) => ({ value, label: SEGMENT_LABEL[value] }))}
+          from={from.toISOString()}
+          to={to.toISOString()}
+          rangeLabel={`between ${iso(from)} and ${iso(lastDay)}`}
+        />
+        <div className="table-scroll">
+          <table className="table" data-testid="campaigns">
+            <thead>
+              <tr>
+                <th>Sent</th>
+                <th>Segment</th>
+                <th>By</th>
+                <th>Message</th>
+                <th>Delivered</th>
+                <th>Waiting</th>
+                <th>Skipped</th>
+                <th>Failed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {campaigns.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="muted small">
+                    no campaigns yet.
+                  </td>
+                </tr>
+              )}
+              {campaigns.map((c) => (
+                <tr key={c.id} data-campaign={c.id}>
+                  <td className="small">{c.createdAt.toISOString().slice(0, 16).replace("T", " ")}</td>
+                  <td className="small">{SEGMENT_LABEL[c.segment]}</td>
+                  <td className="small">{c.createdBy}</td>
+                  <td className="small" title={c.template}>
+                    {c.template.length > 60 ? `${c.template.slice(0, 60)}…` : c.template}
+                  </td>
+                  <td data-testid="campaign-sent-count">{c.sent}</td>
+                  <td data-testid="campaign-queued-count">{c.queued}</td>
+                  <td className="small">
+                    {Object.keys(c.skipped).length === 0
+                      ? "0"
+                      : Object.entries(c.skipped)
+                          .map(([reason, n]) => `${n} ${reason.replaceAll("_", " ")}`)
+                          .join(", ")}
+                  </td>
+                  <td>{c.failed}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
+}
+
+function outreachStatusLine(s: Awaited<ReturnType<typeof getOutreachStatus>>): string {
+  const parts: string[] = [];
+  if (!s.configured) parts.push("slack isn't set up (SLACK_USER_TOKEN), so DMs are skipped.");
+  parts.push(
+    s.workerOn
+      ? s.lastTickAt
+        ? `sender on, last ran ${s.lastTickAt.toISOString().slice(0, 16).replace("T", " ")} utc.`
+        : "sender on, hasn't run yet."
+      : "sender off (SLACK_WORKER): DMs queue but don't go out.",
+  );
+  if (s.lastPollError) parts.push(`STOP replies aren't being checked: ${s.lastPollError}${s.lastPollError === "missing_scope" ? " (add im:history to the token)" : ""}.`);
+  if (s.lastSendError && s.lastSendErrorAt) parts.push(`last send error: ${s.lastSendError}.`);
+  return parts.join(" ");
 }

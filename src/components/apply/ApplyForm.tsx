@@ -7,6 +7,7 @@ import { missingItems, type ApplicationInput } from "@/lib/applications/shared";
 import { coversFee, feeSeconds, formatHours } from "@/lib/hackatime-shared";
 import type { TeamView } from "@/lib/teams/service";
 import { ProjectPicker, type ProjectsState } from "./ProjectPicker";
+import { ScreenshotField, screenshotSelectionError } from "./ScreenshotField";
 import { TeamSection } from "./TeamSection";
 
 const EXAMPLE_VIDEOS_URL =
@@ -33,12 +34,16 @@ export function ApplyForm({
   defaultAid = false,
   team: initialTeam = null,
   appUrl = "",
+  screenshotUrl = null,
+  hasScreenshot = false,
 }: {
   projects: ProjectsState;
   aidAvailable: boolean;
   defaultAid?: boolean;
   team?: TeamView | null;
   appUrl?: string;
+  screenshotUrl?: string | null;
+  hasScreenshot?: boolean;
 }) {
   const [state, action, pending] = useActionState<SubmitState, FormData>(submitAction, null);
   const [team, setTeam] = useState<TeamView | null>(initialTeam);
@@ -50,6 +55,8 @@ export function ApplyForm({
   }
   const [aid, setAid] = useState(defaultAid && aidAvailable);
   const [v, setV] = useState<Values>(EMPTY);
+  const [screenshot, setScreenshot] = useState<File | null>(null);
+  const screenshotError = screenshotSelectionError(screenshot);
   const [started, setStarted] = useState(false);
 
   // Record "form started" once, the first time the applicant interacts (deduped server-side too).
@@ -74,6 +81,7 @@ export function ApplyForm({
   const kind = aid ? "aid" : "project";
   const missing = [
     ...missingItems({ kind, ...v }),
+    ...(!aid && !hasScreenshot && !screenshot ? ["a screenshot of your project"] : []),
     ...(aid ? [] : waitingPartners.map((m) => `${m.name}'s project`)),
   ];
 
@@ -101,6 +109,7 @@ export function ApplyForm({
       // refused submission keeps every answer, checkboxes included.
       onSubmit={(e) => {
         e.preventDefault();
+        if (!aid && screenshotError) return;
         const data = new FormData(e.currentTarget);
         startTransition(() => action(data));
       }}
@@ -118,6 +127,7 @@ export function ApplyForm({
           onChange={(e) => {
             touch();
             setAid(e.target.checked);
+            setScreenshot(null);
           }}
         >
           <strong className="caps" style={{ fontWeight: 400 }}>
@@ -174,6 +184,12 @@ export function ApplyForm({
               hint="a live site, a demo, a download page — anything we can actually use."
               {...text("playableUrl")}
             />
+            <ScreenshotField
+              currentUrl={screenshotUrl}
+              keeping={hasScreenshot}
+              onChange={setScreenshot}
+              error={screenshotError ?? errors.screenshot}
+            />
             <TextArea label="Description" placeholder="what it is, who it's for, what you're proud of" {...text("description")} />
             <Field label="How'd you hear about us?" placeholder="slack, a friend, a poster…" {...text("heardFrom")} />
           </section>
@@ -224,7 +240,7 @@ export function ApplyForm({
                         {m.name}
                         <span className="small muted">
                           {" "}
-                          · {team.readyPartnerIds.includes(m.userId) ? "ready" : "not ready yet"}
+                          · {team.readyPartnerIds.includes(m.userId) ? "ready" : team.partnersMissingScreenshots?.includes(m.userId) ? "needs to re-save with a screenshot" : "not ready yet"}
                         </span>
                       </span>
                       <span>2 hours, from their own project</span>
@@ -318,7 +334,7 @@ export function ApplyForm({
             {errors.form}
           </p>
         )}
-        <Button type="submit" disabled={missing.length > 0 || pending}>
+        <Button type="submit" disabled={missing.length > 0 || (!aid && !!screenshotError) || pending}>
           {pending ? "Submitting…" : aid ? "Submit application" : `Pay ${feeHours} hours & submit`}
         </Button>
         {missing.length > 0 && (

@@ -16,6 +16,12 @@ export function db(): Db {
   return globalForDb.__fellowsDb.db;
 }
 
+/** The underlying pool, for work that needs one session (e.g. session-level advisory locks). */
+export function pool(): Pool {
+  db();
+  return globalForDb.__fellowsDb!.pool;
+}
+
 export async function closeDb() {
   await globalForDb.__fellowsDb?.pool.end();
   globalForDb.__fellowsDb = undefined;

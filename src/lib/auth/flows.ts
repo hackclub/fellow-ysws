@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { currentAnonId, linkAnonToUser, recordFunnelEvent } from "@/lib/funnel";
+import { enqueue } from "@/lib/outreach/queue";
 import { encrypt, safeEqual } from "@/lib/crypto";
 import { clearHackatimeToken, fetchHackatimeId, saveHackatimeToken, userHackatimeIdBinding } from "@/lib/hackatime";
 import { safeNext, saveFlow, takeFlow } from "./flow-cookie";
@@ -30,8 +31,12 @@ export async function finishHackClub(params: URLSearchParams): Promise<string> {
   const tokens = await p.client.validateAuthorizationCode(p.token, code, flow.verifier);
   const profile = await fetchHackClubProfile(tokens.accessToken());
   // The Hack Club access token is not kept anywhere.
-  const { id } = await upsertUser(profile);
+  const { id, created } = await upsertUser(profile);
   await createSession(id);
+  if (created) {
+    // First sign-in: queue the welcome DM. Never let it block signing in.
+    await enqueue(db(), [{ userId: id, kind: "welcome" }]).catch(() => {});
+  }
 
   const anonId = await currentAnonId();
   if (anonId) await linkAnonToUser(anonId, id);

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ForbiddenError, requireUserForAction } from "@/lib/auth/guards";
 import type { PartnerProjectErrors, PartnerProjectInput } from "@/lib/applications/shared";
 import { readHackatimeToken } from "@/lib/hackatime";
+import { screenshotFromForm } from "@/lib/screenshots/upload";
 import { savePartnerProjectFromForm } from "@/lib/teams/partner-project";
 
 export type PartnerProjectState = { errors: PartnerProjectErrors } | null;
@@ -28,7 +29,7 @@ export async function savePartnerProjectAction(_prev: PartnerProjectState, form:
     description: s("description"),
     heardFrom: s("heardFrom"),
   };
-  const r = await savePartnerProjectFromForm(user, input, await readHackatimeToken(user.id));
+  const r = await savePartnerProjectFromForm(user, input, await readHackatimeToken(user.id), screenshotFromForm(form));
   if (!r.ok) return { errors: r.errors };
   redirect("/submissions?project=saved");
 }

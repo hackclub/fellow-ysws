@@ -1,12 +1,17 @@
+import "../../test/fake-screenshots";
+import { withScreenshot } from "../../test/screenshot-fixture";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db";
 import { resetDb } from "../../test/db";
-import { aidInput, forceDecision, makeUser, projectInput } from "../../test/factories";
+import { aidInput, forceDecision, makeProgram, makeUser, projectInput, signInAsAdmin } from "../../test/factories";
 import { fake, installFakeProviders } from "../../test/fake-providers";
 
 vi.mock("next/headers", async () => (await import("../../test/cookie-jar")).nextHeadersMock());
-const { submitApplication } = await import("@/lib/applications/service");
+const programAdmin = await import("@/lib/program/admin");
+const programTeam = await import("@/lib/program/team");
+const { submitApplication: submitRaw } = await import("@/lib/applications/service");
+const submitApplication = withScreenshot(submitRaw);
 
 beforeEach(async () => {
   await resetDb();
@@ -52,6 +57,33 @@ describe("data at rest", () => {
       "slack",
       "987654321", // hackatime id
     ]) {
+      expect(dump, `found "${secret}" in plaintext`).not.toContain(secret);
+    }
+  });
+});
+
+describe("program CRM at rest", () => {
+  it("has no readable notes, milestones, messages or exit reasons", async () => {
+    await signInAsAdmin();
+    const p = await makeProgram({ partners: 1 });
+    await programAdmin.addNote(p.applicationId, "PLAINTEXT-CRM-NOTE");
+    await programAdmin.addMilestone(p.applicationId, { title: "PLAINTEXT-MS-TITLE", goal: "PLAINTEXT-MS-GOAL", amountCents: 500 });
+    const [ms] = (await programAdmin.getProgram(p.applicationId))!.milestones;
+    await programAdmin.markHit(ms.id);
+    await programAdmin.markPaid(ms.id, { amountCents: null, note: "PLAINTEXT-PAID-NOTE" });
+    const r = await programTeam.openRequest(p.partners[0].id, "resource", "PLAINTEXT-REQUEST");
+    if (!r.ok) throw new Error("setup failed");
+    await programAdmin.replyAsAdmin(r.threadId, "PLAINTEXT-REPLY");
+    await programTeam.leaveProgram(p.founder.id, "PLAINTEXT-EXIT-REASON", true);
+
+    const tables = ["program_notes", "program_milestones", "program_threads", "program_messages", "program_exits"];
+    const dump = (
+      await Promise.all(tables.map((t) => db().execute(sql.raw(`SELECT row_to_json(x)::text AS j FROM ${t} x`))))
+    )
+      .flatMap((r) => r.rows.map((row) => String((row as { j: string }).j)))
+      .join("\n");
+    expect(dump.length).toBeGreaterThan(100);
+    for (const secret of ["PLAINTEXT-CRM-NOTE", "PLAINTEXT-MS", "PLAINTEXT-PAID-NOTE", "PLAINTEXT-REQUEST", "PLAINTEXT-REPLY", "PLAINTEXT-EXIT-REASON"]) {
       expect(dump, `found "${secret}" in plaintext`).not.toContain(secret);
     }
   });

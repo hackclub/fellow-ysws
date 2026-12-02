@@ -1,11 +1,17 @@
-// Maps a reviewed project application onto the YSWS Project Submission table (by field name).
+// Maps a reviewed project application (or one member's part of an approved ship) onto the YSWS Project Submission table (by field name).
 // Pure, so it can be unit tested. See docs/airtable.md for the table's fields.
 import type { UserPii } from "@/lib/auth/session";
 import type { ProjectContent } from "@/lib/applications/shared";
 import { normalizeGithubRepo } from "@/lib/applications/shared";
 
+/** The project fields every record needs. Ships have no "how'd you hear" or video. */
+export type RecordContent = Pick<ProjectContent, "hackatimeProject" | "codeUrl" | "playableUrl" | "description" | "screenshotKey"> & {
+  heardFrom?: string;
+};
+
 export type FieldInput = {
-  content: ProjectContent;
+  content: RecordContent;
+  screenshotUrl: string | null;
   pii: UserPii;
   hackatimeId: string | null;
   loggedSeconds: number;
@@ -13,6 +19,11 @@ export type FieldInput = {
   cappedSeconds: number;
   submittedAt: Date;
   justification: string | null;
+  /**
+   * Set for one member's part of an approved ship. `claimedBeforeSeconds` is time on the same
+   * Hackatime project already claimed (at application or in earlier ships), never counted again.
+   */
+  ship?: { number: number; claimedBeforeSeconds: number };
 };
 
 const hours = (seconds: number) => Math.round((seconds / 3600) * 100) / 100;
@@ -37,7 +48,9 @@ export function githubOwner(codeUrl: string): string | null {
   return repo ? new URL(repo).pathname.split("/")[1] || null : null;
 }
 
-export function buildFields(input: FieldInput): Record<string, string | number> {
+type FieldValue = string | number | { url: string }[];
+
+export function buildFields(input: FieldInput): Record<string, FieldValue> {
   const { content, pii, hackatimeId, justification } = input;
   const name = splitName(pii);
   const day = input.submittedAt.toISOString().slice(0, 10);
@@ -46,21 +59,31 @@ export function buildFields(input: FieldInput): Record<string, string | number> 
 
   // When the override justification is set, the table's "Automation - Unified Justification"
   // formula uses it alone, so it carries the Hackatime details and the reviewer's reasoning too.
+  const ship = input.ship;
+  const hoursLines = ship
+    ? [
+        `FELLOWS FUND™ prototype ship #${ship.number}, built by an accepted team in the program.`,
+        ship.claimedBeforeSeconds > 0
+          ? `${hours(ship.claimedBeforeSeconds)}h on this project were claimed before (at application or in earlier ships); ${reported}h counted in this ship.`
+          : `${reported}h counted in this ship; nothing on this project was claimed before.`,
+      ]
+    : [`Hours capped at ${hours(input.cappedSeconds)}h, the time FELLOWS FUND™ credits for a project application.`];
   const overrideJustification = [
     `Hackatime ID: ${hackatimeId ?? "unknown"}`,
     `Hackatime project: ${content.hackatimeProject} (${logged}h logged as of ${day})`,
-    `Hours capped at ${hours(input.cappedSeconds)}h, the time FELLOWS FUND™ credits for a project application.`,
+    ...hoursLines,
     ...(justification ? ["", "Reviewer justification:", justification] : []),
   ].join("\n");
 
-  const fields: Record<string, string | number | null> = {
+  const fields: Record<string, FieldValue | null> = {
     "Code URL": content.codeUrl,
     "Playable URL": content.playableUrl,
-    "How did you hear about this?": content.heardFrom,
+    "How did you hear about this?": content.heardFrom ?? null,
     "First Name": name.first,
     "Last Name": name.last,
     Email: pii.email,
     Description: content.description,
+    Screenshot: input.screenshotUrl ? [{ url: input.screenshotUrl }] : null,
     "GitHub Username": githubOwner(content.codeUrl),
     "Address (Line 1)": pii.address?.line1 ?? null,
     "Address (Line 2)": pii.address?.line2 ?? null,
@@ -71,10 +94,13 @@ export function buildFields(input: FieldInput): Record<string, string | number> 
     Birthday: pii.birthdate ?? null,
     "Optional - Override Hours Spent": reported,
     "Optional - Override Hours Spent Justification": overrideJustification,
-    "Justification - Hackatime Project Name(s) + Date Range(s)": `${content.hackatimeProject} (all time, through ${day})`,
+    "Justification - Hackatime Project Name(s) + Date Range(s)":
+      ship && ship.claimedBeforeSeconds > 0
+        ? `${content.hackatimeProject} (all time, through ${day}; the first ${hours(ship.claimedBeforeSeconds)}h were claimed before)`
+        : `${content.hackatimeProject} (all time, through ${day})`,
     "Justification - Submitter Hackatime ID": hackatimeId,
     "Justification - Additional Justification": justification,
   };
   // Leave unknown fields out rather than sending nulls.
-  return Object.fromEntries(Object.entries(fields).filter((e): e is [string, string | number] => e[1] !== null && e[1] !== ""));
+  return Object.fromEntries(Object.entries(fields).filter((e): e is [string, FieldValue] => e[1] !== null && e[1] !== ""));
 }

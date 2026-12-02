@@ -1,14 +1,19 @@
+import { screenshotStore } from "../../../test/fake-screenshots";
+import { screenshotFixture, withScreenshot } from "../../../test/screenshot-fixture";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db";
 import { aidClaims, applications, funnelEvents, users } from "@/db/schema";
+import { hcIdHash } from "@/lib/crypto";
+import { suppress, suppressionsOf } from "@/lib/outreach/queue";
 import { jar } from "../../../test/cookie-jar";
 import { resetDb } from "../../../test/db";
-import { aidInput, forceDecision, makeUser, projectInput } from "../../../test/factories";
+import { aidInput, forceDecision, makeProgram, makeUser, projectInput } from "../../../test/factories";
 import { fake, installFakeProviders } from "../../../test/fake-providers";
 
 vi.mock("next/headers", async () => (await import("../../../test/cookie-jar")).nextHeadersMock());
-const { deleteApplication, getApplicantState, submitApplication, predecessorsOf } = await import("./service");
+const { deleteApplication, getApplicantState, submitApplication: submitRaw, predecessorsOf } = await import("./service");
+const submitApplication = withScreenshot(submitRaw);
 
 const TOKEN = "tok-hackatime";
 
@@ -136,6 +141,36 @@ describe("Pending-only deletion", () => {
   });
 });
 
+describe("Slack DM opt-out on delete", () => {
+  it("suppresses whoever deletes until they submit again", async () => {
+    const u = await userWithProjects();
+    const h = hcIdHash(u.hcId);
+    await submitApplication(u, projectInput, TOKEN);
+    expect(await suppressionsOf(db(), h)).toEqual(new Set());
+    await deleteApplication(u);
+    expect(await suppressionsOf(db(), h)).toEqual(new Set(["deleted"]));
+    expect((await submitApplication(u, projectInput, TOKEN)).ok).toBe(true);
+    expect(await suppressionsOf(db(), h)).toEqual(new Set());
+  });
+
+  it("leaves partners on the deleted application alone", async () => {
+    const p = await makeProgram({ partners: 2, status: "submitted" });
+    expect(await deleteApplication(p.founder)).toEqual({ ok: true });
+    expect(await suppressionsOf(db(), hcIdHash(p.founder.hcId))).toEqual(new Set(["deleted"]));
+    for (const partner of p.partners) expect(await suppressionsOf(db(), hcIdHash(partner.hcId))).toEqual(new Set());
+  });
+
+  it("keeps a STOP after resubmitting", async () => {
+    const u = await userWithProjects();
+    const h = hcIdHash(u.hcId);
+    await suppress(db(), h, "stop");
+    await submitApplication(u, projectInput, TOKEN);
+    await deleteApplication(u);
+    await submitApplication(u, projectInput, TOKEN);
+    expect(await suppressionsOf(db(), h)).toEqual(new Set(["stop"]));
+  });
+});
+
 describe("One financial-aid attempt per user", () => {
   it("accepts an aid application without Hackatime and claims the aid attempt", async () => {
     const u = await makeUser();
@@ -229,5 +264,65 @@ describe("concurrency", () => {
     const ok = results.filter((r) => r.status === "fulfilled" && r.value.ok);
     expect(ok).toHaveLength(1);
     expect(await db().select().from(applications)).toHaveLength(1);
+  });
+});
+
+describe("project screenshots", () => {
+  beforeEach(() => {
+    screenshotStore.putScreenshot.mockClear();
+    screenshotStore.deleteScreenshot.mockClear();
+  });
+
+  it("rejects a missing file and ignores a client-supplied key", async () => {
+    const u = await userWithProjects();
+    const forged = { ...projectInput, screenshotKey: "screenshots/forged.webp" };
+    expect(await submitRaw(u, forged, TOKEN)).toEqual({
+      ok: false, errors: { screenshot: "add a screenshot of your project" },
+    });
+    expect(screenshotStore.putScreenshot).not.toHaveBeenCalled();
+    expect(await db().select().from(applications)).toHaveLength(0);
+  });
+
+  it("checks YouTube before uploading and deletes a fresh upload if the team changed", async () => {
+    const u = await userWithProjects();
+    const badVideo = { ...projectInput, videoUrl: "https://www.youtube.com/watch?v=private1234" };
+    expect(await submitApplication(u, badVideo, TOKEN)).toMatchObject({ ok: false, errors: { videoUrl: expect.any(String) } });
+    expect(screenshotStore.putScreenshot).not.toHaveBeenCalled();
+    expect(await submitApplication(u, projectInput, TOKEN, 14)).toMatchObject({ ok: false, errors: { team: expect.any(String) } });
+    const key = await screenshotStore.putScreenshot.mock.results[0].value;
+    expect(screenshotStore.deleteScreenshot).toHaveBeenCalledWith(key);
+  });
+
+  it("persists, keeps and replaces the screenshot while preserving earlier submissions", async () => {
+    const u = await userWithProjects();
+    const admin = await makeUser();
+    const first = await submitApplication(u, projectInput, TOKEN);
+    if (!first.ok) throw new Error(JSON.stringify(first));
+    const key = await screenshotStore.putScreenshot.mock.results[0].value;
+    expect((await getApplicantState(u)).live?.content).toMatchObject({ screenshotKey: key });
+    await forceDecision(first.id, "rejected_malformed", admin.id);
+
+    const kept = await submitRaw(u, projectInput, TOKEN);
+    if (!kept.ok) throw new Error(JSON.stringify(kept));
+    expect((await getApplicantState(u)).live?.content).toMatchObject({ screenshotKey: key });
+    expect(screenshotStore.putScreenshot).toHaveBeenCalledTimes(1);
+    await forceDecision(kept.id, "rejected_malformed", admin.id);
+
+    const replaced = await submitRaw(u, projectInput, TOKEN, null, screenshotFixture());
+    if (!replaced.ok) throw new Error(JSON.stringify(replaced));
+    const replacement = await screenshotStore.putScreenshot.mock.results[1].value;
+    expect((await getApplicantState(u)).live?.content).toMatchObject({ screenshotKey: replacement });
+    expect(replacement).not.toBe(key);
+    expect((await predecessorsOf(replaced.id)).map((a) => a.content)).toEqual([
+      expect.objectContaining({ screenshotKey: key }),
+      expect.objectContaining({ screenshotKey: key }),
+    ]);
+    expect(screenshotStore.deleteScreenshot).not.toHaveBeenCalled();
+  });
+
+  it("does not store a screenshot for an aid application", async () => {
+    const u = await makeUser();
+    expect(await submitRaw(u, aidInput, null, null, screenshotFixture())).toMatchObject({ ok: true });
+    expect(screenshotStore.putScreenshot).not.toHaveBeenCalled();
   });
 });

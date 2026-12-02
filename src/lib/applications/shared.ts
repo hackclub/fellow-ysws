@@ -29,6 +29,7 @@ export type ProjectContent = {
   playableUrl: string;
   description: string;
   heardFrom: string;
+  screenshotKey?: string;
   /** Absent on project applications submitted before the video was required. */
   videoUrl?: string;
 };
@@ -40,12 +41,13 @@ export type PartnerProjectContent = {
   playableUrl: string;
   description: string;
   heardFrom: string;
+  screenshotKey?: string;
 };
 
 /** Raw partner-project form input. */
-export type PartnerProjectInput = Partial<Record<keyof PartnerProjectContent, string>>;
+export type PartnerProjectInput = Partial<Record<Exclude<keyof PartnerProjectContent, "screenshotKey">, string>>;
 
-export type PartnerProjectErrors = Partial<Record<keyof PartnerProjectContent | "form", string>>;
+export type PartnerProjectErrors = Partial<Record<keyof PartnerProjectInput | "form" | "screenshot", string>>;
 
 export type AidContent = {
   videoUrl: string;
@@ -72,7 +74,7 @@ export type ApplicationInput = {
 };
 
 /** `team` is set when the team changed after the form loaded, so the founder can review it. */
-export type FieldErrors = Partial<Record<keyof ApplicationInput | "form" | "team", string>>;
+export type FieldErrors = Partial<Record<keyof ApplicationInput | "form" | "team" | "screenshot", string>>;
 
 const GITHUB_REPO = /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]+?)(?:\.git)?\/?(?:[/?#].*)?$/;
 
@@ -215,7 +217,7 @@ export function validatePartnerProject(
   if (parsed.success) return { ok: true, value: parsed.data };
   const errors: PartnerProjectErrors = {};
   for (const issue of parsed.error.issues) {
-    const key = (issue.path[0] as keyof PartnerProjectContent | undefined) ?? "form";
+    const key = (issue.path[0] as keyof PartnerProjectInput | undefined) ?? "form";
     errors[key] ??= issue.message;
   }
   return { ok: false, errors };
@@ -241,4 +243,57 @@ export function missingItems(input: ApplicationInput): string[] {
     if (acks) out.push(acks === 1 ? "one acknowledgement" : `${acks} acknowledgements`);
   }
   return out;
+}
+
+// --- Ships: an accepted team's prototype, shipped again and again ---
+
+export type ShipStatus = "draft" | "submitted" | "needs_changes" | "approved" | "rejected";
+
+export const SHIP_APPLICANT_LABEL: Record<ShipStatus, string> = {
+  draft: "Draft",
+  submitted: "Under review",
+  needs_changes: "Needs changes",
+  approved: "Shipped",
+  rejected: "Rejected",
+};
+
+export const SHIP_ADMIN_LABEL: Record<ShipStatus, string> = {
+  draft: "Draft",
+  submitted: "Pending",
+  needs_changes: "Needs changes",
+  approved: "Approved",
+  rejected: "Rejected",
+};
+
+/** What the founder writes for a ship. Hackatime projects are picked per member, not here. */
+export type ShipContent = {
+  codeUrl: string;
+  playableUrl: string;
+  description: string;
+  screenshotKey?: string;
+};
+
+export type ShipInput = Partial<Record<Exclude<keyof ShipContent, "screenshotKey">, string>>;
+
+/** `split` errors are keyed by member user id in `splitFor`. */
+export type ShipErrors = Partial<Record<keyof ShipInput | "form" | "screenshot" | "split" | "hackatimeProject", string>> & {
+  splitFor?: Record<string, string>;
+};
+
+const shipSchema = z.object({
+  codeUrl: projectFields.codeUrl,
+  playableUrl: projectFields.playableUrl,
+  description: projectFields.description,
+});
+
+/** Validates a ship's content (same rules as the application's project fields). */
+export function validateShip(input: ShipInput): { ok: true; value: ShipContent } | { ok: false; errors: ShipErrors } {
+  const parsed = shipSchema.safeParse(input);
+  if (parsed.success) return { ok: true, value: parsed.data };
+  const errors: ShipErrors = {};
+  for (const issue of parsed.error.issues) {
+    const key = (issue.path[0] as keyof ShipInput | undefined) ?? "form";
+    errors[key] ??= issue.message;
+  }
+  return { ok: false, errors };
 }

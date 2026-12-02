@@ -1,8 +1,11 @@
+import "../../../test/fake-screenshots";
+import { screenshotFixture, withScreenshot } from "../../../test/screenshot-fixture";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db";
-import { applicationMembers, applications, users } from "@/db/schema";
-import { encrypt } from "@/lib/crypto";
+import { applicationMembers, applications, shipContributions, ships, users } from "@/db/schema";
+import { decrypt, encrypt } from "@/lib/crypto";
+import { resetEnvCache } from "@/lib/env";
 import { piiBinding } from "@/lib/auth/session";
 import { jar } from "../../../test/cookie-jar";
 import { resetDb } from "../../../test/db";
@@ -11,15 +14,24 @@ import { fake, installFakeProviders } from "../../../test/fake-providers";
 
 vi.mock("next/headers", async () => (await import("../../../test/cookie-jar")).nextHeadersMock());
 const { decide } = await import("@/lib/admin/service");
-const { submitApplication } = await import("@/lib/applications/service");
+const { submitApplication: submitRaw, contentBinding, getApplicationView } = await import("@/lib/applications/service");
+const submitApplication = withScreenshot(submitRaw);
 const { countPendingSync, syncReviewsToAirtable } = await import("./sync");
 const teams = await import("@/lib/teams/service");
+const { addMyHours, saveShip } = await import("@/lib/prototypes/service");
+const { decideShip } = await import("@/lib/prototypes/admin");
 
 beforeEach(async () => {
+  vi.stubEnv("R2_PUBLIC_URL", "https://screenshots.test");
+  resetEnvCache();
   await resetDb();
   jar.clear();
   fake.reset();
   installFakeProviders();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  resetEnvCache();
 });
 afterAll(closeDb);
 
@@ -51,6 +63,10 @@ describe("syncReviewsToAirtable", () => {
     await project(); // still pending
     const approvedAid = await aid();
     await decide(approved, "approve", "", "great demo");
+    const legacy = await getApplicationView(cut);
+    if (!legacy || !("screenshotKey" in legacy.content)) throw new Error("setup");
+    delete legacy.content.screenshotKey;
+    await db().update(applications).set({ contentEnc: encrypt(legacy.content, contentBinding(cut)) }).where(eq(applications.id, cut));
     await decide(cut, "reject_cut", "not this time", "too thin");
     await decide(malformed, "reject_malformed", "fix the link");
     await decide(fraud, "reject_fraud", "", "faked hours");
@@ -59,6 +75,13 @@ describe("syncReviewsToAirtable", () => {
     expect(await countPendingSync()).toBe(2);
     expect(await syncReviewsToAirtable()).toEqual({ ok: true, synced: 2, failed: 0, errors: [], missingAddress: 0 });
     expect(fake.airtable.map((r) => r.fields["Justification - Additional Justification"]).sort()).toEqual(["great demo", "too thin"]);
+    const approvedContent = (await getApplicationView(approved))!.content;
+    const key = "screenshotKey" in approvedContent && approvedContent.screenshotKey;
+    expect(key).toBeTruthy();
+    expect(fake.airtable.find((r) => r.fields["Justification - Additional Justification"] === "great demo")?.fields.Screenshot)
+      .toEqual([{ url: `https://screenshots.test/${key}` }]);
+    expect(fake.airtable.find((r) => r.fields["Justification - Additional Justification"] === "too thin")?.fields)
+      .not.toHaveProperty("Screenshot");
     expect(fake.airtable[0].fields).toMatchObject({
       "Justification - Submitter Hackatime ID": "8997",
       "Optional - Override Hours Spent": 2,
@@ -79,6 +102,22 @@ describe("syncReviewsToAirtable", () => {
     expect(fake.airtable).toHaveLength(2);
   });
 
+  it("resync forgets the record ids and pushes everything again", async () => {
+    await admin();
+    const a = await project();
+    const b = await project();
+    await decide(a, "approve", "", "first pass");
+    await decide(b, "reject_cut", "no", "thin");
+    await syncReviewsToAirtable();
+    const [before] = await db().select().from(applications).where(eq(applications.id, a));
+
+    expect(await syncReviewsToAirtable({ resync: true })).toEqual({ ok: true, synced: 2, failed: 0, errors: [], missingAddress: 0 });
+    expect(fake.airtable).toHaveLength(4);
+    const [after] = await db().select().from(applications).where(eq(applications.id, a));
+    expect(after.airtableRecordId).toMatch(/^rec/);
+    expect(after.airtableRecordId).not.toBe(before.airtableRecordId);
+  });
+
   it("takes the project at the interview invite, and the round-two decision creates nothing more", async () => {
     await admin();
     const selected = await project();
@@ -96,6 +135,19 @@ describe("syncReviewsToAirtable", () => {
     expect(fake.airtable.map((r) => r.fields["Justification - Additional Justification"])).toEqual(["first pass", "first pass"]);
     const [after] = await db().select().from(applications).where(eq(applications.id, selected));
     expect(after.airtableRecordId).toBe(before[0].airtableRecordId);
+  });
+
+  it("never sends program CRM data (notes, milestones, requests) to Airtable", async () => {
+    await admin();
+    const id = await project();
+    await decide(id, "approve", "", "first pass");
+    await decide(id, "select", "", "great call");
+    const program = await import("@/lib/program/admin");
+    await program.addNote(id, "CRM-SECRET-NOTE");
+    await program.addMilestone(id, { title: "CRM-SECRET-MILESTONE", goal: "CRM-SECRET-GOAL", amountCents: 100 });
+    expect(await syncReviewsToAirtable({ resync: true })).toMatchObject({ ok: true, synced: 1 });
+    expect(fake.airtable).toHaveLength(1);
+    expect(JSON.stringify(fake.airtable)).not.toMatch(/CRM-SECRET/);
   });
 
   it("sends each application's own credited hours", async () => {
@@ -185,6 +237,7 @@ describe("syncReviewsToAirtable — everyone pays for themselves", () => {
             heardFrom: "a friend",
           },
           p.token,
+          screenshotFixture(),
         );
         if (!r.ok) throw new Error(JSON.stringify(r.errors));
       }
@@ -211,6 +264,14 @@ describe("syncReviewsToAirtable — everyone pays for themselves", () => {
       expect(rec?.fields).toMatchObject({ "Justification - Additional Justification": "solid team" });
     }
     const members = await db().select().from(applicationMembers).where(eq(applicationMembers.applicationId, id));
+    for (const member of members.filter((m) => m.role === "partner")) {
+      const content = decrypt<{ screenshotKey: string; codeUrl: string }>(
+        member.contentEnc!, teams.memberContentBinding(id, member.userId),
+      );
+      expect(content.screenshotKey).toBeTruthy();
+      expect(fake.airtable.find((r) => r.fields["Code URL"] === content.codeUrl)?.fields.Screenshot)
+        .toEqual([{ url: `https://screenshots.test/${content.screenshotKey}` }]);
+    }
     expect(members.filter((m) => m.role === "partner").every((m) => m.airtableRecordId?.startsWith("rec"))).toBe(true);
     expect(await countPendingSync()).toBe(0);
     expect(await syncReviewsToAirtable()).toEqual({ ok: true, synced: 0, failed: 0, errors: [], missingAddress: 0 });
@@ -238,5 +299,118 @@ describe("syncReviewsToAirtable — everyone pays for themselves", () => {
     expect(await syncReviewsToAirtable()).toEqual({ ok: true, synced: 2, failed: 0, errors: [], missingAddress: 0 });
     expect(fake.airtable).toHaveLength(2);
     expect(fake.airtable.every((r) => r.fields["Code URL"] !== projectInput.codeUrl)).toBe(true);
+  });
+});
+
+describe("syncReviewsToAirtable — ships", () => {
+  const H = 3600;
+
+  /**
+   * A founder accepted on "big-project" (5h at submit) plus a partner, then a ship where the founder
+   * puts in `founderHours` from big-project (20h logged) and the partner `partnerHours` from "synth".
+   */
+  async function shipped({
+    founderHours = 15,
+    partnerHours = 10,
+    founderLogged = 20,
+    review = "approve" as "approve" | "needs_changes" | "reject" | null,
+    submit = true,
+  } = {}) {
+    const founder = await makeUser();
+    const ft = `t-${founder.id}`;
+    fake.tokens.set(ft, { sub: founder.hcId });
+    fake.projects.set(founder.hcId, [{ name: "big-project", total_seconds: 5 * H }]);
+    fake.hackatimeIds.set(founder.hcId, 8997);
+    const formed = await teams.formTeam(founder);
+    if (!formed.ok) throw new Error("setup");
+    const partner = await makeUser();
+    expect((await teams.joinTeam(partner, formed.team.inviteToken!)).ok).toBe(true);
+    fake.projects.set(founder.hcId, [{ name: "big-project", total_seconds: 5 * H }]);
+    const r = await submitApplication(founder, projectInput, ft, (await teams.getMyTeam(founder.id))!.team.version);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    await decide(r.id, "approve", "", "great demo");
+    await decide(r.id, "select", "", "great interview");
+    fake.projects.set(founder.hcId, [{ name: "big-project", total_seconds: founderLogged * H }]);
+    const pt = `t-${partner.id}`;
+    fake.tokens.set(pt, { sub: partner.hcId });
+    fake.projects.set(partner.hcId, [{ name: "synth", total_seconds: 12 * H }]);
+    fake.hackatimeIds.set(partner.hcId, 5555);
+    expect((await addMyHours(founder, "big-project", ft)).ok).toBe(true);
+    expect((await addMyHours(partner, "synth", pt)).ok).toBe(true);
+    const input = { codeUrl: "https://github.com/orpheus/PROTO-CODE", playableUrl: "https://proto.example.com", description: "PROTO-DESCRIPTION" };
+    const s = await saveShip(founder, input, screenshotFixture(), { [founder.id]: founderHours * H, [partner.id]: partnerHours * H }, { submit, hackatimeToken: ft });
+    if (!s.ok) throw new Error(JSON.stringify(s.errors));
+    const [row] = await db().select().from(ships).where(eq(ships.applicationId, r.id));
+    if (review) await decideShip(row.id, review, "fix it", "real prototype");
+    return { founder, partner, applicationId: r.id, shipId: row.id };
+  }
+  const shipRecords = () => fake.airtable.filter((r) => r.fields.Description === "PROTO-DESCRIPTION");
+
+  it("creates one record per member with hours, once, each with their own hours and claimed-before", async () => {
+    await admin();
+    const p = await shipped({ founderHours: 15, partnerHours: 10 });
+    await syncReviewsToAirtable();
+    const records = shipRecords();
+    expect(records).toHaveLength(2);
+    const founderRecord = records.find((r) => r.fields["Justification - Submitter Hackatime ID"] === "8997")!;
+    const partnerRecord = records.find((r) => r.fields["Justification - Submitter Hackatime ID"] === "5555")!;
+    expect(founderRecord.fields).toMatchObject({
+      "Code URL": "https://github.com/orpheus/PROTO-CODE",
+      "Optional - Override Hours Spent": 15,
+      "Justification - Additional Justification": "real prototype",
+      Screenshot: [{ url: expect.stringMatching(/^https:\/\/screenshots\.test\/screenshots\//) }],
+    });
+    expect(founderRecord.fields).not.toHaveProperty("How did you hear about this?");
+    expect(founderRecord.fields["Optional - Override Hours Spent Justification"]).toContain("ship #1");
+    expect(founderRecord.fields["Optional - Override Hours Spent Justification"]).toContain("5h on this project were claimed before");
+    expect(partnerRecord.fields["Optional - Override Hours Spent"]).toBe(10);
+    expect(partnerRecord.fields["Email"]).not.toBe(founderRecord.fields["Email"]);
+    const rows = await db().select().from(shipContributions).where(eq(shipContributions.shipId, p.shipId));
+    expect(rows.every((r) => r.airtableRecordId?.startsWith("rec"))).toBe(true);
+
+    expect(await countPendingSync()).toBe(0);
+    await syncReviewsToAirtable();
+    expect(shipRecords()).toHaveLength(2);
+  });
+
+  it("creates no record for a member who put in 0h", async () => {
+    await admin();
+    // The founder covers the whole 20h minimum (30h logged, 5h claimed at application).
+    await shipped({ founderLogged: 30, founderHours: 20, partnerHours: 0 });
+    await syncReviewsToAirtable();
+    expect(shipRecords()).toHaveLength(1);
+    expect(shipRecords()[0].fields["Justification - Submitter Hackatime ID"]).toBe("8997");
+  });
+
+  it("doesn't push drafts, submitted, needs-changes or rejected ships", async () => {
+    await admin();
+    await shipped({ review: null, submit: false });
+    await shipped({ review: null });
+    await shipped({ review: "needs_changes" });
+    await shipped({ review: "reject" });
+    await syncReviewsToAirtable();
+    expect(shipRecords()).toHaveLength(0);
+  });
+
+  it("holds back only the member with no mailing address", async () => {
+    await admin();
+    const p = await shipped();
+    const [u] = await db().select().from(users).where(eq(users.id, p.partner.id));
+    const pii = decrypt<Record<string, unknown>>(u.piiEnc, piiBinding(u.id));
+    await db().update(users).set({ piiEnc: encrypt({ ...pii, address: null }, piiBinding(u.id)) }).where(eq(users.id, u.id));
+    const r = await syncReviewsToAirtable();
+    expect(r.ok && r.missingAddress).toBe(1);
+    expect(shipRecords()).toHaveLength(1);
+    await db().update(users).set({ piiEnc: encrypt({ ...pii, address: testAddress }, piiBinding(u.id)) }).where(eq(users.id, u.id));
+    await syncReviewsToAirtable();
+    expect(shipRecords()).toHaveLength(2);
+  });
+
+  it("resync pushes approved ships again", async () => {
+    await admin();
+    await shipped();
+    await syncReviewsToAirtable();
+    await syncReviewsToAirtable({ resync: true });
+    expect(shipRecords()).toHaveLength(4);
   });
 });

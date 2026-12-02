@@ -1,3 +1,4 @@
+import { ProjectScreenshot } from "@/components/admin/ProjectScreenshot";
 import { TelescreenButton } from "@/components/admin/TelescreenLink";
 import { PartnerProjectDetails } from "@/components/submissions/ApplicationDetails";
 import type { MemberProject } from "@/lib/teams/service";
@@ -15,6 +16,7 @@ export function MemberProjects({ projects }: { projects: MemberProject[] }) {
             snapshotSeconds={p.snapshotSeconds}
             creditedSeconds={p.creditedSeconds}
           />
+          <ProjectScreenshot storageKey={p.content.screenshotKey} />
           <TelescreenButton id={p.hackatimeId} project={p.content.hackatimeProject} />
         </section>
       ))}

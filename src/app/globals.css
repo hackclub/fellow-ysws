@@ -127,6 +127,21 @@ a {
   gap: 8px;
 }
 
+/* Hackatime project picker: a scroll box so a long project list doesn't take over the page. */
+.project-list {
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+}
+
+.project-list:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .lede {
   font-size: var(--text-md);
 }
@@ -1064,4 +1079,94 @@ a {
   body {
     border-top: 0;
   }
+}
+
+/* Program CRM */
+.status[data-status="ms-hit"],
+.status[data-status="owed"] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+
+.status[data-status="ms-paid"],
+.status[data-status="thread-resolved"] {
+  color: var(--success);
+  border-color: currentColor;
+}
+
+.status[data-status="left"],
+.status[data-status="thread-closed"] {
+  color: var(--ink-faint);
+}
+
+.unread-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.step-button {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.messages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.message {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.message.from-admin {
+  background: var(--bg);
+  border-color: var(--line-strong);
+  border-left: 3px solid var(--accent);
+}
+
+/* Ships */
+.status[data-status="ship-approved"] {
+  color: var(--success);
+  border-color: currentColor;
+}
+
+.status[data-status="ship-needs_changes"] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+
+.status[data-status="ship-rejected"] {
+  color: var(--danger);
+  border-color: currentColor;
+}
+
+/* "How shipping works": collapsible, open by default */
+.ship-rules > summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--ink-faint);
+}
+
+.ship-rules[open] > summary {
+  margin-bottom: 8px;
 }

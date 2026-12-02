@@ -20,9 +20,24 @@ export function AirtableSync({ waiting, configured }: { waiting: number; configu
               : "· not set up (AIRTABLE_PAT, AIRTABLE_APP_NAME, AIRTABLE_TABLE_NAME)"}
           </span>
         </span>
-        <Button type="submit" disabled={!configured || pending}>
-          {pending ? "Syncing…" : "Sync to Airtable"}
-        </Button>
+        <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Button
+            type="submit"
+            name="mode"
+            value="resync"
+            variant="quiet"
+            disabled={!configured || pending}
+            data-testid="airtable-resync"
+            onClick={(e) => {
+              if (!confirm("Resync everything? Every synced review is pushed again as a new record. Only do this if you deleted them from Airtable, or you'll get duplicates.")) e.preventDefault();
+            }}
+          >
+            Resync everything
+          </Button>
+          <Button type="submit" name="mode" value="sync" disabled={!configured || pending}>
+            {pending ? "Syncing…" : "Sync to Airtable"}
+          </Button>
+        </span>
       </div>
       <p className="small muted">approved and didn&apos;t-make-the-cut project reviews only. aid, needs changes and fraud never sync.</p>
       {state && (

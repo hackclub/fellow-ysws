@@ -1,3 +1,5 @@
+import "../../../test/fake-screenshots";
+import { withScreenshot } from "../../../test/screenshot-fixture";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb } from "@/db";
 import { jar } from "../../../test/cookie-jar";
@@ -7,7 +9,8 @@ import { fake, installFakeProviders } from "../../../test/fake-providers";
 
 vi.mock("next/headers", async () => (await import("../../../test/cookie-jar")).nextHeadersMock());
 const { decide } = await import("@/lib/admin/service");
-const { getApplicationView, submitApplication } = await import("./service");
+const { getApplicationView, submitApplication: submitRaw } = await import("./service");
+const submitApplication = withScreenshot(submitRaw);
 const { decisionSeen, letterOutcome } = await import("./portal");
 const { markDecisionSeenAction } = await import("@/app/submissions/actions");
 const { createSession } = await import("@/lib/auth/session");
