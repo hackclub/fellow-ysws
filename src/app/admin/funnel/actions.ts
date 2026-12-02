@@ -21,8 +21,12 @@ function readInput(form: FormData): { input: CampaignInput; key: string } | { er
   const from = useRange ? isoDay(form.get("from")) : null;
   const to = useRange ? isoDay(form.get("to")) : null;
   if (useRange && (!from || !to)) return { error: "That date range isn't valid." };
-  const template = String(form.get("template") ?? "");
-  return { input: { segment, from, to, template }, key: JSON.stringify([segment, useRange, from, to, template]) };
+  // Browsers submit textarea line breaks as \r\n; store and send plain \n.
+  const template = String(form.get("template") ?? "").replace(/\r\n?/g, "\n");
+  // The client computes this key from its own state and we echo it back, so the comparison
+  // can't drift from how the form serializes (line endings, date formats).
+  const key = String(form.get("previewKey") ?? "");
+  return { input: { segment, from, to, template }, key };
 }
 
 export async function previewCampaignAction(_prev: PreviewState, form: FormData): Promise<PreviewState> {
