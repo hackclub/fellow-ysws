@@ -53,6 +53,7 @@ export function CampaignComposer({
       </label>
       <input type="hidden" name="from" value={from} />
       <input type="hidden" name="to" value={to} />
+      <input type="hidden" name="previewKey" value={key} />
       <label className="field">
         <span className="field-label">Message</span>
         <textarea
