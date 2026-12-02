@@ -64,6 +64,41 @@
       "when": 1795190446593,
       "tag": "0008_second_round_interview",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796147722019,
+      "tag": "0009_team_crm",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796153230002,
+      "tag": "0010_prototype_ship",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796155212978,
+      "tag": "0011_slack_outreach",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796157395294,
+      "tag": "0012_drop_prototypes",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796157413447,
+      "tag": "0013_weekly_ships",
+      "breakpoints": true
     }
   ]
 }

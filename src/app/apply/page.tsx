@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ApplyForm } from "@/components/apply/ApplyForm";
 import { requireUser } from "@/lib/auth/guards";
 import { getApplicantState } from "@/lib/applications/service";
+import { screenshotUrl } from "@/lib/screenshots/store";
 import { env } from "@/lib/env";
 import { projectsStateFor } from "@/lib/hackatime-projects";
 import { getMyTeam } from "@/lib/teams/service";
@@ -21,6 +22,9 @@ export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
   const projects = await projectsStateFor(user.id, typeof hackatime === "string" ? hackatime : undefined);
   const resubmitting = state.live?.status === "rejected_malformed";
   const reapplying = state.live?.status === "rejected_cut" || state.live?.status === "rejected_fraud";
+
+  const content = state.live?.content;
+  const screenshotKey = content && "screenshotKey" in content ? content.screenshotKey : undefined;
 
   return (
     <main className="container page">
@@ -45,6 +49,8 @@ export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
       </div>
       <ApplyForm
         projects={projects}
+        screenshotUrl={screenshotUrl(screenshotKey)}
+        hasScreenshot={!!screenshotKey}
         aidAvailable={state.aidAvailable}
         defaultAid={resubmitting && state.live?.kind === "aid"}
         team={mine?.team ?? null}

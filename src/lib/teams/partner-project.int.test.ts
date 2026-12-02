@@ -1,8 +1,10 @@
+import { screenshotStore } from "../../../test/fake-screenshots";
+import { screenshotFixture, withScreenshot } from "../../../test/screenshot-fixture";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db";
 import { applicationMembers, applications, programBans, teamMembers, teams } from "@/db/schema";
-import { decrypt } from "@/lib/crypto";
+import { decrypt, encrypt } from "@/lib/crypto";
 import type { PartnerProjectInput } from "@/lib/applications/shared";
 import type { FeeMode } from "./service";
 import { jar } from "../../../test/cookie-jar";
@@ -13,7 +15,8 @@ import { fake, installFakeProviders } from "../../../test/fake-providers";
 vi.mock("next/headers", async () => (await import("../../../test/cookie-jar")).nextHeadersMock());
 const t = await import("./service");
 const { savePartnerProjectFromForm } = await import("./partner-project");
-const { submitApplication } = await import("@/lib/applications/service");
+const { submitApplication: submitRaw } = await import("@/lib/applications/service");
+const submitApplication = withScreenshot(submitRaw);
 const { decide, getApplicationDetail } = await import("@/lib/admin/service");
 const { getApplicantState } = await import("@/lib/applications/service");
 
@@ -64,7 +67,8 @@ async function teamOf(partners: number, mode: FeeMode = "each_pays") {
 
 const version = async (userId: string) => (await t.getMyTeam(userId))!.team.version;
 
-const save = (p: U, over: PartnerProjectInput = {}) => savePartnerProjectFromForm(p, partnerInput(over), p.token);
+const save = (p: U, over: PartnerProjectInput = {}, screenshot: File | null = screenshotFixture()) =>
+  savePartnerProjectFromForm(p, partnerInput(over), p.token, screenshot);
 
 async function submit(founder: U, input = projectInput) {
   return submitApplication(founder, input, founder.token, await version(founder.id));
@@ -186,7 +190,9 @@ describe("Submitting in each-pays mode", () => {
     for (const p of partners) {
       const row = rows.find((m) => m.userId === p.id)!;
       expect(row).toMatchObject({ creditedSeconds: 7200, hackatimeSecondsSnapshot: 3 * 3600 + 120 });
-      expect(decrypt(row.contentEnc!, t.memberContentBinding(r.id, p.id))).toEqual(partnerInput());
+      expect(decrypt(row.contentEnc!, t.memberContentBinding(r.id, p.id))).toEqual({
+        ...partnerInput(), screenshotKey: expect.stringMatching(/^screenshots\//),
+      });
     }
   });
 
@@ -373,5 +379,50 @@ describe("Admin review of an each-pays application", () => {
     expect(await db().select().from(programBans)).toHaveLength(0);
     const [app] = await db().select().from(applications).where(eq(applications.id, id));
     expect(app.status).toBe("submitted");
+  });
+});
+
+describe("partner screenshots", () => {
+  it("keeps a screenshot, replaces it, freezes the replacement, and cleans up uploads on a locked team", async () => {
+    const { founder, partners: [partner] } = await teamOf(1);
+    expect(await save(partner)).toEqual({ ok: true });
+    const key = async () => (await t.getMyPartnerProject(partner.id))?.project?.content.screenshotKey;
+    const first = await key();
+    expect(first).toMatch(/^screenshots\//);
+    expect(await save(partner, {}, null)).toEqual({ ok: true });
+    expect(await key()).toBe(first);
+    expect(await save(partner)).toEqual({ ok: true });
+    const replacement = await key();
+    expect(replacement).toMatch(/^screenshots\//);
+    expect(replacement).not.toBe(first);
+
+    const result = await submit(founder);
+    if (!result.ok) throw new Error(JSON.stringify(result));
+    const [member] = await db().select().from(applicationMembers).where(and(
+      eq(applicationMembers.applicationId, result.id), eq(applicationMembers.userId, partner.id),
+    ));
+    expect(decrypt(member.contentEnc!, t.memberContentBinding(result.id, partner.id))).toMatchObject({ screenshotKey: replacement });
+
+    screenshotStore.deleteScreenshot.mockClear();
+    expect(await save(partner)).toMatchObject({ ok: false, errors: { form: /already submitted/ } });
+    expect(screenshotStore.deleteScreenshot).toHaveBeenCalledExactlyOnceWith(
+      await screenshotStore.putScreenshot.mock.results.at(-1)?.value,
+    );
+    expect(await key()).toBe(replacement);
+  });
+
+  it("requires a screenshot when re-saving a legacy draft and blocks the founder until then", async () => {
+    const { founder, partners: [partner] } = await teamOf(1);
+    expect(await save(partner)).toEqual({ ok: true });
+    const [draft] = await db().select().from(teamMembers).where(eq(teamMembers.userId, partner.id));
+    const binding = { table: "team_members", column: "project_enc", rowId: String(draft.id) };
+    await db().update(teamMembers).set({ projectEnc: encrypt(partnerInput(), binding) }).where(eq(teamMembers.id, draft.id));
+    expect((await t.getMyTeam(founder.id))?.team).toMatchObject({
+      readyPartnerIds: [], partnersMissingScreenshots: [partner.id],
+    });
+    expect(await submit(founder)).toMatchObject({ ok: false, errors: { team: expect.any(String) } });
+    expect(await save(partner, {}, null)).toMatchObject({ ok: false, errors: { screenshot: expect.any(String) } });
+    expect(await save(partner)).toEqual({ ok: true });
+    expect(await submit(founder)).toMatchObject({ ok: true });
   });
 });

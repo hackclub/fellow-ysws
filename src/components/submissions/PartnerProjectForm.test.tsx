@@ -17,7 +17,7 @@ describe("PartnerProjectForm", () => {
     expect(screen.queryByLabelText(/YouTube/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save my project" })).toBeDisabled();
     expect(screen.getByTestId("partner-still-missing")).toHaveTextContent(
-      "still missing: a hackatime project, a code url, a playable url, a description, how you heard about us.",
+      "still missing: a hackatime project, a code url, a playable url, a description, how you heard about us, a screenshot of your project.",
     );
   });
 
@@ -28,6 +28,7 @@ describe("PartnerProjectForm", () => {
     await userEvent.type(screen.getByLabelText("Playable URL"), "https://side.example.com");
     await userEvent.type(screen.getByLabelText("Description"), "a thing");
     await userEvent.type(screen.getByLabelText("How'd you hear about us?"), "Ana");
+    await userEvent.upload(screen.getByLabelText("Screenshot of your project"), new File(["fixture"], "shot.png", { type: "image/png" }));
     expect(screen.getByRole("button", { name: "Save my project" })).toBeEnabled();
     expect(screen.queryByTestId("partner-still-missing")).not.toBeInTheDocument();
   });
@@ -39,6 +40,7 @@ describe("PartnerProjectForm", () => {
       playableUrl: "https://side.example.com",
       description: "a thing",
       heardFrom: "Ana",
+      screenshotKey: "screenshots/saved.webp",
     };
     render(<PartnerProjectForm founderName="Ana" projects={projects} saved={{ content, seconds: 7500 }} />);
     expect(screen.getByTestId("partner-project-saved")).toHaveTextContent("saved: side-thing (2h 05m logged)");

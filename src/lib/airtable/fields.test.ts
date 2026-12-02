@@ -14,6 +14,7 @@ describe("buildFields", () => {
   it("maps a project review onto the YSWS table, capping hours at 2", () => {
     const f = buildFields({
       content,
+      screenshotUrl: "https://screenshots.example/screenshots/example.webp",
       pii,
       hackatimeId: "8997",
       loggedSeconds: 5 * 3600 + 30 * 60,
@@ -29,6 +30,7 @@ describe("buildFields", () => {
       "Last Name": "the Dino",
       Email: "o@example.com",
       Description: "a game",
+      Screenshot: [{ url: "https://screenshots.example/screenshots/example.webp" }],
       "GitHub Username": "orpheus",
       "Optional - Override Hours Spent": 2,
       "Justification - Submitter Hackatime ID": "8997",
@@ -42,9 +44,9 @@ describe("buildFields", () => {
   });
 
   it("never ticks the Unified YSWS submit box and leaves unknown fields out", () => {
-    const f = buildFields({ content, pii: { ...pii, email: null }, hackatimeId: null, loggedSeconds: 7200, cappedSeconds: 7200, submittedAt: new Date(), justification: null });
+    const f = buildFields({ content, screenshotUrl: null, pii: { ...pii, email: null }, hackatimeId: null, loggedSeconds: 7200, cappedSeconds: 7200, submittedAt: new Date(), justification: null });
     expect(f).not.toHaveProperty("Automation - Submit to Unified YSWS");
-    for (const k of ["Email", "Birthday", "City", "Justification - Submitter Hackatime ID", "Justification - Additional Justification"]) {
+    for (const k of ["Screenshot", "Email", "Birthday", "City", "Justification - Submitter Hackatime ID", "Justification - Additional Justification"]) {
       expect(f).not.toHaveProperty(k);
     }
   });
@@ -52,6 +54,7 @@ describe("buildFields", () => {
   it("uses Hack Club Auth's address, birthday and name parts when present", () => {
     const f = buildFields({
       content,
+      screenshotUrl: null,
       pii: {
         ...pii,
         givenName: "Orph",
@@ -76,6 +79,49 @@ describe("buildFields", () => {
       Country: "US",
     });
     expect(f).not.toHaveProperty("Address (Line 2)");
+  });
+});
+
+describe("buildFields — ships", () => {
+  const content = {
+    hackatimeProject: "big-project",
+    codeUrl: "https://github.com/orpheus/big-project",
+    playableUrl: "https://big.example.com",
+    description: "the prototype",
+  };
+  const base = {
+    content,
+    screenshotUrl: null,
+    pii,
+    hackatimeId: "8997",
+    loggedSeconds: 50 * 3600,
+    cappedSeconds: 18 * 3600,
+    submittedAt: new Date("2026-12-01T10:00:00Z"),
+    justification: "real prototype",
+  };
+
+  it("leaves 'how did you hear' out and reports the member's hours in the ship", () => {
+    const f = buildFields({ ...base, ship: { number: 2, claimedBeforeSeconds: 32 * 3600 } });
+    expect(f).not.toHaveProperty("How did you hear about this?");
+    expect(f["Optional - Override Hours Spent"]).toBe(18);
+    expect(f["Justification - Hackatime Project Name(s) + Date Range(s)"]).toBe(
+      "big-project (all time, through 2026-12-01; the first 32h were claimed before)",
+    );
+  });
+
+  it("names the ship and the hours claimed before in the justification", () => {
+    const why = buildFields({ ...base, ship: { number: 2, claimedBeforeSeconds: 32 * 3600 } })["Optional - Override Hours Spent Justification"] as string;
+    expect(why).toContain("FELLOWS FUND™ prototype ship #2");
+    expect(why).toContain("32h on this project were claimed before (at application or in earlier ships); 18h counted in this ship.");
+    expect(why).toContain("Reviewer justification:\nreal prototype");
+    expect(why).not.toContain("capped");
+  });
+
+  it("says nothing was claimed before on a fresh project", () => {
+    const f = buildFields({ ...base, loggedSeconds: 12 * 3600, cappedSeconds: 12 * 3600, ship: { number: 1, claimedBeforeSeconds: 0 } });
+    expect(f["Optional - Override Hours Spent"]).toBe(12);
+    expect(f["Optional - Override Hours Spent Justification"]).toContain("12h counted in this ship; nothing on this project was claimed before.");
+    expect(f["Justification - Hackatime Project Name(s) + Date Range(s)"]).toBe("big-project (all time, through 2026-12-01)");
   });
 });
 

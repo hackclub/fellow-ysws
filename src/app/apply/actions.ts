@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ForbiddenError, requireUserForAction } from "@/lib/auth/guards";
 import { submitApplication } from "@/lib/applications/service";
 import type { ApplicationInput, FieldErrors } from "@/lib/applications/shared";
+import { screenshotFromForm } from "@/lib/screenshots/upload";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { readHackatimeToken } from "@/lib/hackatime";
 import { getMyTeam, type TeamView } from "@/lib/teams/service";
@@ -44,7 +45,7 @@ export async function submitAction(_prev: SubmitState, form: FormData): Promise<
   const token = input.kind === "project" ? await readHackatimeToken(user.id) : null;
   const rawVersion = form.get("teamVersion");
   const teamVersion = typeof rawVersion === "string" && /^\d+$/.test(rawVersion) ? Number(rawVersion) : null;
-  const result = await submitApplication(user, input, token, teamVersion);
+  const result = await submitApplication(user, input, token, teamVersion, screenshotFromForm(form));
   if (!result.ok) {
     if (!result.errors.team) return { errors: result.errors };
     const mine = await getMyTeam(user.id);

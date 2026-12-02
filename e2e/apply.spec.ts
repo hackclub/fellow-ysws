@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { connectHackatime, resetDb, setProjects, signIn } from "./helpers";
+import { readFile } from "node:fs/promises";
+import { fillProject, connectHackatime, resetDb, setProjects, signIn } from "./helpers";
 
 test.beforeEach(resetDb);
 
@@ -46,6 +47,7 @@ test("aid path shows its own steps and acknowledgements, without Hackatime", asy
   await expect(page.getByRole("checkbox", { name: /only ask for financial aid once/ })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /team behind the idea/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Connect Hackatime" })).toHaveCount(0);
+  await expect(page.getByLabel("Screenshot of your project")).toHaveCount(0);
 });
 
 test("a denied Hackatime authorization is explained on the form", async ({ page }) => {
@@ -62,3 +64,17 @@ test("no eligible projects points to the aid path", async ({ page }) => {
   await connectHackatime(page, "ident!e2e-5");
   await expect(page.getByText(/none of your hackatime projects have 2 hours/)).toBeVisible();
 });
+
+for (const fixture of ["renamed.png", "rejected.svg"]) {
+  test(`rejects non-image screenshot bytes from ${fixture}`, async ({ page }) => {
+    await fillProject(page, "ident!e2e-rejected-image");
+    await page.getByLabel("Screenshot of your project").setInputFiles({
+      name: "shot.png",
+      mimeType: "image/png",
+      buffer: await readFile(`test/fixtures/screenshots/${fixture}`),
+    });
+    await page.getByRole("button", { name: "Pay 2 hours & submit" }).click();
+    await expect(page.getByText("upload a png, jpeg, webp, avif or gif screenshot")).toBeVisible();
+    await expect(page).toHaveURL(/\/apply$/);
+  });
+}

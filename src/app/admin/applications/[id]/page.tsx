@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DecisionForm } from "@/components/admin/DecisionForm";
+import { ProjectScreenshot } from "@/components/admin/ProjectScreenshot";
+import type { ProjectContent } from "@/lib/applications/shared";
 import { MemberProjects } from "@/components/admin/MemberProjects";
 import { TelescreenLink } from "@/components/admin/TelescreenLink";
 import { ApplicationDetails, FEE_MODE_LABEL } from "@/components/submissions/ApplicationDetails";
@@ -29,7 +31,16 @@ export default async function AdminApplication({ params }: PageProps<"/admin/app
       <div className="stack-sm">
         <h1 style={{ fontSize: "2rem" }}>{applicant.name ?? "(no name)"}</h1>
         <p className="small muted">
-          {applicant.email ?? "no email"} · slack {applicant.slackId ?? "—"} · {applicant.hcId}
+          {applicant.email ?? "no email"} · slack{" "}
+          {applicant.slackId ? (
+            // Opens a DM in the Slack desktop app (Hack Club workspace).
+            <a href={`slack://user?team=T0266FRGM&id=${encodeURIComponent(applicant.slackId)}`} className="text-link" title="Open DM in Slack">
+              {applicant.slackId}
+            </a>
+          ) : (
+            "—"
+          )}{" "}
+          · {applicant.hcId}
         </p>
       </div>
 
@@ -107,6 +118,13 @@ export default async function AdminApplication({ params }: PageProps<"/admin/app
         </p>
       )}
       {!live && <p className="notice">this application was replaced by a resubmission.</p>}
+      {live && app.kind === "project" && app.status === "approved" && (
+        <p data-testid="program-link">
+          <Link href={`/admin/program/${app.id}`} className="text-link">
+            Open in program CRM →
+          </Link>
+        </p>
+      )}
 
       <TeamMembers members={members[app.id] ?? []} title="Team as submitted" />
       {app.kind === "project" && (
@@ -117,6 +135,7 @@ export default async function AdminApplication({ params }: PageProps<"/admin/app
 
       {app.feeMode === "each_pays" && <h3>{applicant.name ?? "(no name)"}&apos;s project (founder)</h3>}
       <ApplicationDetails app={app} />
+      {app.kind === "project" && <ProjectScreenshot storageKey={(app.content as ProjectContent).screenshotKey} />}
       <TelescreenLink app={app} fallbackId={applicantHackatimeId} />
       <MemberProjects projects={projects[app.id] ?? []} />
 
@@ -135,6 +154,7 @@ export default async function AdminApplication({ params }: PageProps<"/admin/app
                 {h.note && <p className="notice">note: {h.note}</p>}
                 <TeamMembers members={members[h.id] ?? []} title="Team as submitted" />
                 <ApplicationDetails app={h} />
+                {h.kind === "project" && <ProjectScreenshot storageKey={(h.content as ProjectContent).screenshotKey} />}
                 <TelescreenLink app={h} fallbackId={applicantHackatimeId} />
                 <MemberProjects projects={projects[h.id] ?? []} />
               </div>

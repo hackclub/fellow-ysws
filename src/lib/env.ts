@@ -19,6 +19,20 @@ const schema = z
     AIRTABLE_APP_NAME: z.string().optional(),
     /** The table id (tbl…) or name. */
     AIRTABLE_TABLE_NAME: z.string().optional(),
+    R2_ACCOUNT_ID: z.string().optional(),
+    R2_ACCESS_KEY_ID: z.string().optional(),
+    R2_SECRET_ACCESS_KEY: z.string().optional(),
+    R2_BUCKET: z.string().optional(),
+    R2_PUBLIC_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional()),
+    R2_ENDPOINT: z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional()),
+    /** Slack user token (xoxp-…) for mirroring admin replies to teams as the token owner. Optional. */
+    SLACK_USER_TOKEN: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().startsWith("xoxp-", "must be a Slack user token (xoxp-…), not a bot token").optional(),
+    ),
+    SLACK_API_URL: z.string().url().default("https://slack.com/api"),
+    /** Runs the outreach DM sender inside the app process. Off by default so dev and tests never DM anyone. */
+    SLACK_WORKER: z.preprocess((value) => (value === "" ? undefined : value), z.enum(["on", "off"]).default("off")),
     HACKCLUB_AUTH_CLIENT_ID: z.string().min(1, "required (see the OAuth apps section of the README)"),
     HACKCLUB_AUTH_CLIENT_SECRET: z.string().min(1, "required (see the OAuth apps section of the README)"),
     HACKATIME_CLIENT_ID: z.string().min(1, "required (see the OAuth apps section of the README)"),

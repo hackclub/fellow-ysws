@@ -92,8 +92,8 @@ test("project applicant is invited to interview, books it, and is selected", asy
 
 test("the docs explain the interview stage", async ({ page }) => {
   await page.goto("/docs");
-  await expect(page.locator(".doc-statuses")).toContainText("Interview");
-  await expect(page.locator(".doc-statuses")).toContainText("the founder books a short call");
+  await expect(page.locator("#after-you-apply .doc-statuses")).toContainText("Interview");
+  await expect(page.locator("#after-you-apply .doc-statuses")).toContainText("the founder books a short call");
 });
 
 test("aid applicant gets 'Needs changes' with a note and resubmits as aid", async ({ browser }) => {

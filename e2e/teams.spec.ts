@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { approveAs, connectHackatime, resetDb, setProjects, signIn } from "./helpers";
+import { attachScreenshot, approveAs, connectHackatime, resetDb, setProjects, signIn } from "./helpers";
 
 test.beforeEach(resetDb);
 
@@ -43,6 +43,7 @@ async function fillProject(page: Page) {
   await page.getByLabel("Description").fill("it plays music from your keyboard");
   await page.getByLabel("YouTube link").fill("https://youtu.be/dQw4w9WgXcQ");
   await page.getByLabel("How'd you hear about us?").fill("slack");
+  await attachScreenshot(page);
 }
 
 async function decide(admin: Page, applicantName: string, decision: RegExp, note?: string) {
@@ -232,6 +233,7 @@ async function addPartnerProject(page: Page, sub: string, playableUrl = "https:/
   await page.getByLabel("Playable URL").fill(playableUrl);
   await page.getByLabel("Description").fill(`${sub}'s part of the project`);
   await page.getByLabel("How'd you hear about us?").fill("my founder");
+  await attachScreenshot(page);
   await page.getByRole("button", { name: /^(Save|Update) my project$/ }).click();
   await expect(page).toHaveURL(/\/submissions\?project=saved/);
   await expect(page.getByTestId("partner-project-saved")).toContainText("big-project (5h 10m logged)");
@@ -262,6 +264,23 @@ test("everyone pays for themselves: partners add projects, admin reviews each, f
   await expect(p2).toHaveURL(/\/submissions\?joined=1/);
 
   await addPartnerProject(p1, "ident!t-p9a", "https://broken.example.com");
+  const thumbnail = p1.getByRole("img", { name: "Current project screenshot" });
+  await expect(thumbnail).toBeVisible();
+  const original = await thumbnail.getAttribute("src");
+  await expect(thumbnail).toHaveAttribute("src", /\.webp$/);
+  // Re-saving without choosing a file keeps the screenshot. Wait for that save to land before
+  // attaching a new file, so the file isn't picked into the form the save is about to replace.
+  const resaved = p1.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/submissions"));
+  await p1.getByRole("button", { name: "Update my project" }).click();
+  await resaved;
+  await expect(p1.getByRole("button", { name: "Update my project" })).toBeEnabled();
+  await expect(p1.getByTestId("partner-project-saved")).toBeVisible();
+  await expect(p1.locator(".field-error")).toHaveCount(0);
+  await expect(thumbnail).toHaveAttribute("src", original!);
+  await attachScreenshot(p1);
+  await p1.getByRole("button", { name: "Update my project" }).click();
+  await expect(thumbnail).not.toHaveAttribute("src", original!);
+  await expect(thumbnail).toHaveAttribute("src", /\.webp$/);
   await addPartnerProject(p2, "ident!t-p9b");
 
   await connectHackatime(founder, "ident!t-f9");
@@ -284,6 +303,15 @@ test("everyone pays for themselves: partners add projects, admin reviews each, f
   await admin.getByRole("link", { name: "Test ident!t-f9" }).click();
   await expect(admin.getByTestId("admin-fee-mode")).toHaveText("fee: everyone paid for themselves.");
   await expect(admin.getByTestId("member-project")).toHaveCount(2);
+  const screenshots = admin.getByRole("link", { name: "Project screenshot" });
+  await expect(screenshots).toHaveCount(3);
+  for (const link of await screenshots.all()) {
+    const url = await link.getAttribute("href");
+    await expect(link.getByRole("img")).toHaveAttribute("src", url!);
+    const response = await admin.request.get(url!);
+    expect(response.ok()).toBe(true);
+    expect(response.headers()["content-type"]).toBe("image/webp");
+  }
   await expect(admin.getByTestId("telescreen-link")).toHaveCount(3);
   await decide(admin, "Test ident!t-f9", /^Needs changes/, "Test ident!t-p9a: your demo link is broken");
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db";
-import { funnelEvents, sessions, users } from "@/db/schema";
+import { funnelEvents, sessions, slackDms, users } from "@/db/schema";
 import { jar } from "../../../test/cookie-jar";
 import { resetDb } from "../../../test/db";
 import { fake, installFakeProviders } from "../../../test/fake-providers";
@@ -57,6 +57,14 @@ describe("Hack Club sign-in", () => {
     const code = fake.approve({ sub: "ident!x" });
     expect(await finishHackClub(new URLSearchParams({ code, state: "forged" }))).toBe("/?signin=failed");
     expect(await db().select().from(users)).toHaveLength(0);
+  });
+
+  it("queues one welcome DM on first sign-in only", async () => {
+    await signIn({ sub: "ident!orpheus" });
+    await signIn({ sub: "ident!orpheus" });
+    const dms = await db().select().from(slackDms);
+    expect(dms).toHaveLength(1);
+    expect(dms[0]).toMatchObject({ kind: "welcome", state: "queued", userId: (await getCurrentUser())!.id });
   });
 
   it("refuses off-site redirect targets", async () => {

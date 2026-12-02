@@ -27,6 +27,7 @@ export type TeamView = {
   feeMode: FeeMode;
   /** Partners who have saved their own project (used in "each pays" mode). Never the content. */
   readyPartnerIds: string[];
+  partnersMissingScreenshots?: string[];
   /** Only filled in for the founder. */
   inviteToken: string | null;
 };
@@ -142,6 +143,14 @@ async function toView(conn: Conn, team: TeamRow, viewerId: string): Promise<Team
     conn,
     rows.map((r) => r.userId),
   );
+  const partnersWithDrafts = rows.filter((r) => r.role === "partner" &&
+    r.projectEnc && r.projectSeconds !== null && r.projectSavedAt && r.projectHackatimeIdEnc);
+  const readyPartnerIds: string[] = [];
+  const partnersMissingScreenshots: string[] = [];
+  for (const row of partnersWithDrafts) {
+    const content = decrypt<PartnerProjectContent>(row.projectEnc!, draftBinding(row.id));
+    (content.screenshotKey ? readyPartnerIds : partnersMissingScreenshots).push(row.userId);
+  }
   return {
     id: team.id,
     version: team.version,
@@ -149,7 +158,8 @@ async function toView(conn: Conn, team: TeamRow, viewerId: string): Promise<Team
     members: rows.map((r) => ({ userId: r.userId, role: r.role, name: names.get(r.userId) ?? "(no name)" })),
     partnerSpotsLeft: Math.max(0, TEAM_MAX_MEMBERS - rows.length),
     feeMode: team.feeMode,
-    readyPartnerIds: rows.filter((r) => r.role === "partner" && r.projectSavedAt).map((r) => r.userId),
+    readyPartnerIds,
+    partnersMissingScreenshots,
     inviteToken: team.founderUserId === viewerId ? decrypt<string>(team.inviteTokenEnc, tokenBinding(team.id)) : null,
   };
 }
@@ -340,7 +350,7 @@ export async function getMyPartnerProject(userId: string): Promise<PartnerProjec
 
 export type SaveProjectResult =
   | { ok: true }
-  | { ok: false; reason: "not_partner" | "locked" | "founder_pays" };
+  | { ok: false; reason: "not_partner" | "locked" | "founder_pays" | "screenshot_required" };
 
 /**
  * Saves a partner's own project with the hours and Hackatime account read in their session.
@@ -350,11 +360,12 @@ export async function savePartnerProject(
   user: { id: string },
   content: PartnerProjectContent,
   hours: { seconds: number; hackatimeId: string },
+  uploaded: string | null,
 ): Promise<SaveProjectResult> {
   return db().transaction(async (tx) => {
     await lockUser(tx, user.id);
     const [m] = await tx
-      .select({ id: teamMembers.id, teamId: teamMembers.teamId, role: teamMembers.role })
+      .select({ id: teamMembers.id, teamId: teamMembers.teamId, role: teamMembers.role, projectEnc: teamMembers.projectEnc })
       .from(teamMembers)
       .where(and(eq(teamMembers.userId, user.id), isNull(teamMembers.releasedAt)))
       .limit(1);
@@ -362,10 +373,14 @@ export async function savePartnerProject(
     const team = await lockTeam(tx, m.teamId);
     if (!team || !isOpen(team)) return { ok: false, reason: "locked" } as const;
     if (team.feeMode !== "each_pays") return { ok: false, reason: "founder_pays" } as const;
+    const screenshotKey = uploaded ?? (m.projectEnc
+      ? decrypt<PartnerProjectContent>(m.projectEnc, draftBinding(m.id)).screenshotKey
+      : undefined);
+    if (!screenshotKey) return { ok: false, reason: "screenshot_required" } as const;
     await tx
       .update(teamMembers)
       .set({
-        projectEnc: encrypt(content, draftBinding(m.id)),
+        projectEnc: encrypt({ ...content, screenshotKey }, draftBinding(m.id)),
         projectSeconds: hours.seconds,
         projectHackatimeIdEnc: encrypt(hours.hackatimeId, draftHackatimeBinding(m.id)),
         projectSavedAt: new Date(),

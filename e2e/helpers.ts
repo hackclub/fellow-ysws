@@ -4,7 +4,7 @@ import { E2E_DB } from "./global-setup";
 
 export async function resetDb() {
   const pool = new Pool({ connectionString: E2E_DB });
-  await pool.query("TRUNCATE funnel_events, sessions, application_members, team_members, applications, teams, aid_claims, users RESTART IDENTITY CASCADE");
+  await pool.query("TRUNCATE slack_suppressions, outreach_status, slack_dms, slack_poll_cursors, slack_campaigns, funnel_events, sessions, application_members, team_members, applications, teams, aid_claims, users RESTART IDENTITY CASCADE");
   await pool.end();
 }
 
@@ -43,6 +43,17 @@ export async function setProjects(page: Page, sub: string, projects: { name: str
 }
 
 export async function submitProject(page: Page, sub: string) {
+  await fillProject(page, sub);
+  await attachScreenshot(page);
+  await page.getByRole("button", { name: "Pay 2 hours & submit" }).click();
+  await expect(page).toHaveURL(/\/submissions\?submitted=1/);
+}
+
+export async function attachScreenshot(page: Page) {
+  await page.getByLabel("Screenshot of your project").setInputFiles("test/fixtures/screenshots/shot.png");
+}
+
+export async function fillProject(page: Page, sub: string) {
   await signIn(page, sub);
   await connectHackatime(page, sub);
   await page.getByRole("radio", { name: /big-project/ }).check();
@@ -51,8 +62,6 @@ export async function submitProject(page: Page, sub: string) {
   await page.getByLabel("Description").fill("it plays music from your keyboard");
   await page.getByLabel("YouTube link").fill("https://youtu.be/dQw4w9WgXcQ");
   await page.getByLabel("How'd you hear about us?").fill("slack");
-  await page.getByRole("button", { name: "Pay 2 hours & submit" }).click();
-  await expect(page).toHaveURL(/\/submissions\?submitted=1/);
 }
 
 export async function submitAid(page: Page, sub: string, videoUrl = "https://youtu.be/dQw4w9WgXcQ") {

@@ -4,7 +4,7 @@ The application site for Fellows Fund™: a landing page, the application form, 
 
 Applicants pick one of two paths:
 
-- **Project:** sign in with Hack Club, connect Hackatime, pick a project with at least 2 hours logged, and add a GitHub repo, a playable URL and a description. The program credits only 2 hours of that project.
+- **Project:** sign in with Hack Club, connect Hackatime, pick a project with at least 2 hours logged, and add a GitHub repo, a playable URL, a description, and a screenshot. The program credits only 2 hours of that project.
 - **Financial aid** (once per person, for people new to Hack Club): sign in with Hack Club and submit an unlisted YouTube video introducing the team and the startup, plus a reason for requesting aid.
 
 ### Teams
@@ -49,6 +49,9 @@ E2E_TEST_MODE=1 APP_URL=http://localhost:3000 \
   HACKCLUB_AUTH_URL=http://localhost:3000/test-oauth/hackclub \
   HACKATIME_URL=http://localhost:3000/test-oauth/hackatime \
   YOUTUBE_OEMBED_URL=http://localhost:3000/test-oauth/youtube/oembed \
+  R2_ACCESS_KEY_ID=local R2_SECRET_ACCESS_KEY=local R2_BUCKET=test-bucket \
+  R2_ENDPOINT=http://localhost:3000/test-oauth/r2 \
+  R2_PUBLIC_URL=http://localhost:3000/test-oauth/r2/test-bucket \
   ADMIN_HACKCLUB_IDS='ident!me' npx next start
 ```
 
@@ -67,9 +70,11 @@ Sign in as `ident!me` to see the admin area. Test mode only turns on when `E2E_T
 | `LOOKUP_KEY` | yes | base64 32-byte HMAC key for identifier lookups. **Never rotate it.** |
 | `ADMIN_HACKCLUB_IDS` | no | Comma-separated Hack Club ids (OIDC `sub`, e.g. `ident!abc123`) allowed into `/admin` |
 | `AIRTABLE_PAT`, `AIRTABLE_APP_NAME`, `AIRTABLE_TABLE_NAME` | no | Airtable token, base id and table id for "Sync to Airtable" (docs/airtable.md) |
+| `SLACK_USER_TOKEN` | no | Slack **user** token (`xoxp-`). Admin replies to a team's request are also sent to the team's Slack group DM as you (docs/slack.md) |
+| `SLACK_WORKER` | no | `on` runs the outreach DM sender in this process; `off` (default) only queues (docs/slack.md) |
 | `HACKCLUB_AUTH_EXTRA_SCOPES` | no | Extra Hack Club Auth scopes, e.g. `birthdate address`, only if the app is approved for them |
 | `TELESCREEN_URL` | no | Telescreen base for review links (default `https://telescreen.hackclub.com`) |
-| `HACKCLUB_AUTH_URL`, `HACKATIME_URL`, `YOUTUBE_OEMBED_URL` | no | Provider base URLs. Defaults are the real services; override only for tests |
+| `HACKCLUB_AUTH_URL`, `HACKATIME_URL`, `YOUTUBE_OEMBED_URL`, `SLACK_API_URL` | no | Provider base URLs. Defaults are the real services; override only for tests |
 
 The server validates all of these when it starts and lists every bad variable in one error.
 
@@ -78,9 +83,21 @@ The server validates all of these when it starts and lists every bad variable in
 - **Hack Club Auth:** https://auth.hackclub.com/developer/apps. Redirect URI `${APP_URL}/auth/hackclub/callback`, scopes `openid profile email slack_id`. Details are in [docs/hackclub-auth.md](docs/hackclub-auth.md).
 - **Hackatime:** https://hackatime.hackclub.com/oauth/applications. Redirect URI `${APP_URL}/auth/hackatime/callback`, scopes `profile read`, and check **Confidential**. Details are in [docs/hackatime.md](docs/hackatime.md).
 
+### Cloudflare R2 screenshots
+
+1. Create a dedicated R2 bucket for project screenshots and connect a public custom domain in the bucket's **Settings → Custom Domains**. Anyone with an image URL can view it. [Cloudflare public bucket setup](https://developers.cloudflare.com/r2/buckets/public-buckets/)
+2. In the custom domain's zone, create a **Response Header Transform Rule** matching the screenshot hostname and paths beginning with `/screenshots/`. Set the static response header `X-Content-Type-Options` to `nosniff`. [Cloudflare response header rules](https://developers.cloudflare.com/rules/transform/response-header-modification/)
+3. In **R2 → Manage API Tokens**, create an **Object Read & Write** token scoped to that bucket. Keep its S3 access key and secret in the server environment. [Cloudflare R2 API tokens](https://developers.cloudflare.com/r2/api/tokens/)
+4. Set `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, and `R2_PUBLIC_URL` (the HTTPS custom domain). Leave `R2_ENDPOINT` unset to use the account's Cloudflare S3 endpoint, or set it explicitly for an S3-compatible test endpoint.
+5. Submit a project in staging, copy its full screenshot URL from the admin view, and check the public URL with `curl -I 'https://screenshots.example.org/screenshots/<uuid>.webp'`. Verify status `200`, `Content-Type: image/webp`, and `X-Content-Type-Options: nosniff`. Invite the project to interview, run **Sync to Airtable**, and confirm the **Screenshot** attachment appears on the resulting record.
+
+### Slack (program CRM)
+
+Optional. Without it, the program CRM works on the platform only and outreach DMs are skipped. Setup, scopes, outreach and the first-test checklists are in [docs/slack.md](docs/slack.md).
+
 ## Data protection
 
-- PII (name, email, Hack Club id, Slack id), every application field, and reviewer notes are encrypted with AES-256-GCM before they reach Postgres. Each ciphertext is bound to its table, column and row, so copying it to another row makes decryption fail. Timestamps, statuses, application type and hour counts stay in plaintext.
+- PII (name, email, Hack Club id, Slack id), every application field, reviewer notes, and program CRM text (admin notes, milestones, request messages, exit reasons) are encrypted with AES-256-GCM before they reach Postgres. Each ciphertext is bound to its table, column and row, so copying it to another row makes decryption fail. Timestamps, statuses, application type and hour counts stay in plaintext.
 - Users are looked up by `HMAC(LOOKUP_KEY, hackclub_id)`. That hash also enforces "one aid request per person", even after an application is deleted.
 - Team invite links are looked up by `HMAC(LOOKUP_KEY, token)`. The token itself is stored only encrypted, so the founder can see the link again.
 - Hackatime tokens are never stored in the database. They live only in a 30-minute encrypted cookie.

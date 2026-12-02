@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { decide, type Decision } from "@/lib/admin/service";
 import { syncReviewsToAirtable } from "@/lib/airtable/sync";
 import { requireAdminForAction } from "@/lib/auth/guards";
+import { decideShip } from "@/lib/prototypes/admin";
 
 export type DecideState = { error?: string; done?: boolean } | null;
 
@@ -37,9 +38,9 @@ export async function decideAction(_prev: DecideState, form: FormData): Promise<
 
 export type SyncState = { message: string; tone: "ok" | "error" } | null;
 
-export async function syncAirtableAction(): Promise<SyncState> {
+export async function syncAirtableAction(_prev: SyncState, form: FormData): Promise<SyncState> {
   await requireAdminForAction();
-  const r = await syncReviewsToAirtable();
+  const r = await syncReviewsToAirtable({ resync: form.get("mode") === "resync" });
   revalidatePath("/admin");
   if (!r.ok) {
     return {
@@ -57,4 +58,25 @@ export async function syncAirtableAction(): Promise<SyncState> {
   if (r.failed) parts.push(`${r.failed} failed: ${r.errors.join("; ")}`);
   if (held) parts.push(held);
   return { tone: r.failed || held ? "error" : "ok", message: parts.join(" ") };
+}
+
+export type ShipDecideState = { error?: string; done?: boolean } | null;
+
+const SHIP_MESSAGES = {
+  message_required: "write a message to the team — it's required to ask for changes or reject",
+  justification_required: "write a justification — it's required to approve",
+  already_decided: "this ship was already reviewed",
+  not_found: "this ship no longer exists",
+} as const;
+
+export async function decideShipAction(_prev: ShipDecideState, form: FormData): Promise<ShipDecideState> {
+  await requireAdminForAction();
+  const id = String(form.get("id") ?? "");
+  const decision = String(form.get("decision") ?? "");
+  if (decision !== "approve" && decision !== "needs_changes" && decision !== "reject") return { error: "pick a decision" };
+  const r = await decideShip(id, decision, String(form.get("message") ?? ""), String(form.get("justification") ?? ""));
+  if (!r.ok) return { error: SHIP_MESSAGES[r.error] };
+  revalidatePath(`/admin/ships/${id}`);
+  revalidatePath("/admin");
+  return { done: true };
 }

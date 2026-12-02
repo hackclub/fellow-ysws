@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { applicationMembers, applications, programBans, users } from "@/db/schema";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { recordFunnelEvent } from "@/lib/funnel";
+import { enqueue } from "@/lib/outreach/queue";
 import { userHackatimeIdBinding } from "@/lib/hackatime";
 import { assertAdmin } from "@/lib/auth/guards";
 import { piiBinding, type UserPii } from "@/lib/auth/session";
@@ -16,43 +17,94 @@ import {
   toView,
   type ApplicationView,
 } from "@/lib/applications/service";
-import type { ApplicationKind, ApplicationStatus } from "@/lib/applications/shared";
+import {
+  ADMIN_LABEL,
+  SHIP_ADMIN_LABEL,
+  type ApplicationKind,
+  type ApplicationStatus,
+  type ShipStatus,
+} from "@/lib/applications/shared";
+import { shipFeedRows } from "@/lib/prototypes/admin";
 import { memberProjectsOf, membersOfApplication, namesOf, onDecision, type Member, type MemberProject } from "@/lib/teams/service";
 
-const KINDS = ["project", "aid"] as const;
+const KINDS = ["project", "aid", "ship"] as const;
 const STATUSES = ["submitted", "interview", "approved", "rejected_cut", "rejected_malformed", "rejected_fraud"] as const;
+/** Drafts never reach the feed. */
+const SHIP_STATUSES = ["submitted", "needs_changes", "approved", "rejected"] as const;
 
-export type ListFilter = { kind?: ApplicationKind; status?: ApplicationStatus };
+/** `ship` is a type of its own in the feed, next to the two kinds of application. */
+export type FeedKind = ApplicationKind | "ship";
+export type FeedStatus = ApplicationStatus | Exclude<ShipStatus, "draft">;
+export type ListFilter = { kind?: FeedKind; status?: FeedStatus };
 
 export function parseFilter(q: Record<string, string | string[] | undefined>): ListFilter {
   const one = (v: unknown) => (typeof v === "string" ? v : undefined);
-  const kind = one(q.kind);
-  const status = one(q.status);
-  return {
-    kind: (KINDS as readonly string[]).includes(kind ?? "") ? (kind as ApplicationKind) : undefined,
-    status: (STATUSES as readonly string[]).includes(status ?? "") ? (status as ApplicationStatus) : undefined,
-  };
+  const kind = (KINDS as readonly string[]).includes(one(q.kind) ?? "") ? (one(q.kind) as FeedKind) : undefined;
+  const status = one(q.status) ?? "";
+  const allowed: readonly string[] =
+    kind === "ship" ? SHIP_STATUSES : kind ? STATUSES : [...new Set([...STATUSES, ...SHIP_STATUSES])];
+  return { kind, status: allowed.includes(status) ? (status as FeedStatus) : undefined };
 }
 
 export type ListRow = {
   id: string;
-  kind: ApplicationKind;
-  status: ApplicationStatus;
+  kind: FeedKind;
+  /** An application's status, or a prototype's. */
+  status: FeedStatus;
+  statusLabel: string;
+  /** When it was submitted. */
   createdAt: Date;
+  /** The applicant, or for a ship the team's founder. */
   applicantName: string;
   replacesEarlier: boolean;
+  href: string;
+  /** Ships only: "Ship #N" and the hours put in. */
+  label?: string;
+  creditedSeconds?: number;
 };
 
 function piiOf(row: { id: string; piiEnc: string }): UserPii {
   return decrypt<UserPii>(row.piiEnc, piiBinding(row.id));
 }
 
-/** Live applications (superseded ones appear only as history on their replacement). */
+/**
+ * The admin feed: live applications (superseded ones appear only as history on their replacement)
+ * and submitted ships, newest first.
+ */
 export async function listApplications(filter: ListFilter): Promise<ListRow[]> {
   await assertAdmin();
+  const wantApps =
+    filter.kind !== "ship" && (!filter.status || (STATUSES as readonly string[]).includes(filter.status));
+  const wantShips =
+    (!filter.kind || filter.kind === "ship") && (!filter.status || (SHIP_STATUSES as readonly string[]).includes(filter.status));
+  const [apps, shipRows] = await Promise.all([
+    wantApps ? applicationRows(filter) : [],
+    wantShips ? shipFeedRows(filter.status as ShipStatus | undefined) : [],
+  ]);
+  const rows: ListRow[] = [
+    ...apps,
+    ...shipRows.map(
+      (p): ListRow => ({
+        id: p.id,
+        kind: "ship",
+        status: p.status,
+        statusLabel: SHIP_ADMIN_LABEL[p.status],
+        createdAt: p.submittedAt,
+        applicantName: p.founderName,
+        replacesEarlier: false,
+        href: `/admin/ships/${p.id}`,
+        label: `Ship #${p.number}`,
+        creditedSeconds: p.totalSeconds,
+      }),
+    ),
+  ];
+  return rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+}
+
+async function applicationRows(filter: ListFilter): Promise<ListRow[]> {
   const where: SQL[] = [isNull(applications.supersededById)];
-  if (filter.kind) where.push(eq(applications.kind, filter.kind));
-  if (filter.status) where.push(eq(applications.status, filter.status));
+  if (filter.kind && filter.kind !== "ship") where.push(eq(applications.kind, filter.kind));
+  if (filter.status) where.push(eq(applications.status, filter.status as ApplicationStatus));
   const rows = await db()
     .select({
       id: applications.id,
@@ -78,9 +130,11 @@ export async function listApplications(filter: ListFilter): Promise<ListRow[]> {
     id: r.id,
     kind: r.kind,
     status: r.status,
+    statusLabel: ADMIN_LABEL[r.status],
     createdAt: r.createdAt,
     applicantName: piiOf({ id: r.userId, piiEnc: r.piiEnc }).name ?? "(no name)",
     replacesEarlier: replaced.has(r.id),
+    href: `/admin/applications/${r.id}`,
   }));
 }
 
@@ -251,7 +305,7 @@ export async function decide(
           };
     const updated = await tx
       .update(applications)
-      .set({ status, ...record })
+      .set({ status, ...record, decisionSeenAt: null })
       .where(
         and(
           eq(applications.id, id),
@@ -269,6 +323,13 @@ export async function decide(
         .values({ userId: banTarget ?? updated[0].userId, applicationId: id })
         .onConflictDoNothing();
     }
+    // Everyone on the application gets a neutral "check your dashboard" DM (never the outcome).
+    const members = await tx
+      .select({ userId: applicationMembers.userId })
+      .from(applicationMembers)
+      .where(eq(applicationMembers.applicationId, id));
+    const recipients = new Set([updated[0].userId, ...members.map((m) => m.userId)]);
+    await enqueue(tx, [...recipients].map((userId) => ({ userId, kind: "review_update" as const })));
     await recordFunnelEvent(
       round === 1 ? "decided" : "interviewed",
       { userId: updated[0].userId, meta: { decision: status }, dedupeKey: `${round === 1 ? "decided" : "interviewed"}:${id}` },

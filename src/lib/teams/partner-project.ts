@@ -1,6 +1,8 @@
 import "server-only";
 import { validatePartnerProject, type PartnerProjectErrors, type PartnerProjectInput } from "@/lib/applications/shared";
 import { eligibleProjects, fetchHackatimeId, fetchProjects, HackatimeUnavailableError } from "@/lib/hackatime";
+import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
+import { SCREENSHOT_REQUIRED } from "@/lib/screenshots/upload";
 import { savePartnerProject } from "./service";
 
 export type PartnerProjectResult = { ok: true } | { ok: false; errors: PartnerProjectErrors };
@@ -19,6 +21,7 @@ export async function savePartnerProjectFromForm(
   user: { id: string },
   input: PartnerProjectInput,
   hackatimeToken: string | null,
+  screenshot: File | null = null,
 ): Promise<PartnerProjectResult> {
   const checked = validatePartnerProject(input);
   if (!checked.ok) return checked;
@@ -44,6 +47,11 @@ export async function savePartnerProjectFromForm(
   if (!hackatimeId) {
     return { ok: false, errors: { hackatimeProject: "we couldn't read your hackatime account. reconnect hackatime, then save again" } };
   }
-  const r = await savePartnerProject(user, content, { seconds, hackatimeId });
-  return r.ok ? r : { ok: false, errors: { form: REFUSED[r.reason] } };
+  const prepared = await prepareScreenshot(screenshot);
+  if (!prepared.ok) return { ok: false, errors: { screenshot: prepared.error } };
+  const { uploaded } = prepared;
+  const r = await cleanupScreenshot(uploaded, () => savePartnerProject(user, content, { seconds, hackatimeId }, uploaded));
+  if (r.ok) return r;
+  if (r.reason === "screenshot_required") return { ok: false, errors: { screenshot: SCREENSHOT_REQUIRED } };
+  return { ok: false, errors: { form: REFUSED[r.reason] } };
 }

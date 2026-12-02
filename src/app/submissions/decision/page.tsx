@@ -5,6 +5,7 @@ import { Seal } from "@/components/portal/Seal";
 import { LETTER_CLOSING, SIGNER_NAME, SIGNER_TITLE, interviewBookingUrl, letterBody } from "@/content/portal";
 import { requireUser } from "@/lib/auth/guards";
 import { firstName, getPortalState, letterOutcome, longDate } from "@/lib/applications/portal";
+import { markDecisionSeen } from "@/lib/outreach/seen";
 
 export const metadata = { title: "Your decision — Hack Club Fellows Fund™" };
 
@@ -13,6 +14,8 @@ export default async function DecisionPage() {
   const { app, partner } = await getPortalState(user);
   const outcome = letterOutcome(app);
   if (!app || !outcome) redirect("/submissions");
+  // For outreach: this person has now read the decision.
+  await markDecisionSeen(user.id, app.id);
 
   const name = firstName(user.name);
 

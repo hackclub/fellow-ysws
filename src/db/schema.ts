@@ -158,6 +158,8 @@ export const applications = pgTable(
     finalJustificationEnc: text("final_justification_enc"),
     supersededById: uuid("superseded_by_id").references((): AnyPgColumn => applications.id),
     teamId: uuid("team_id").references(() => teams.id),
+    /** First time a member opened the latest decision. Reset on every decision (Slack outreach segments). */
+    decisionSeenAt: timestamp("decision_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -235,6 +237,248 @@ export const aidClaims = pgTable("aid_claims", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// --- Program CRM: accepted teams (approved project applications) after selection. ---
+// Everything hangs off the approved application, which is never superseded.
+
+export const programMilestoneState = pgEnum("program_milestone_state", ["open", "hit", "paid"]);
+export const programThreadKind = pgEnum("program_thread_kind", ["meeting", "resource"]);
+/** `closed` is terminal and only set when the team leaves the program. */
+export const programThreadState = pgEnum("program_thread_state", ["open", "resolved", "closed"]);
+export const programMessageRole = pgEnum("program_message_role", ["team", "admin"]);
+export const programSlackStatus = pgEnum("program_slack_status", ["sent", "skipped", "failed"]);
+
+/** A funding goal an admin sets for a team. No amount = an unpaid milestone. */
+export const programMilestones = pgTable(
+  "program_milestones",
+  {
+    id: uuid("id").primaryKey(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id),
+    /** { title, goal } */
+    contentEnc: text("content_enc").notNull(),
+    amountCents: integer("amount_cents"),
+    state: programMilestoneState("state").notNull().default("open"),
+    hitAt: timestamp("hit_at", { withTimezone: true }),
+    hitByUserId: uuid("hit_by_user_id").references(() => users.id),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    paidByUserId: uuid("paid_by_user_id").references(() => users.id),
+    paidAmountCents: integer("paid_amount_cents"),
+    /** Internal note on the payout. Never shown to the team. */
+    paidNoteEnc: text("paid_note_enc"),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("program_milestones_app_idx").on(t.applicationId),
+    check("program_milestones_amount_nonneg", sql`${t.amountCents} IS NULL OR ${t.amountCents} >= 0`),
+    check("program_milestones_paid_amount_nonneg", sql`${t.paidAmountCents} IS NULL OR ${t.paidAmountCents} >= 0`),
+    check(
+      "program_milestones_hit_recorded",
+      sql`(${t.state} = 'open') = (${t.hitAt} IS NULL AND ${t.hitByUserId} IS NULL)
+        AND (${t.hitAt} IS NULL) = (${t.hitByUserId} IS NULL)`,
+    ),
+    check(
+      "program_milestones_paid_recorded",
+      sql`(${t.state} = 'paid') = (${t.paidAt} IS NOT NULL AND ${t.paidByUserId} IS NOT NULL AND ${t.paidAmountCents} IS NOT NULL)
+        AND (${t.state} = 'paid' OR (${t.paidAt} IS NULL AND ${t.paidByUserId} IS NULL AND ${t.paidAmountCents} IS NULL AND ${t.paidNoteEnc} IS NULL))`,
+    ),
+    check("program_milestones_paid_needs_amount", sql`${t.state} <> 'paid' OR ${t.amountCents} IS NOT NULL`),
+  ],
+);
+
+/** Admin-only notes on a team. Append-only. */
+export const programNotes = pgTable(
+  "program_notes",
+  {
+    id: uuid("id").primaryKey(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id),
+    authorUserId: uuid("author_user_id")
+      .notNull()
+      .references(() => users.id),
+    bodyEnc: text("body_enc").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("program_notes_app_idx").on(t.applicationId, t.createdAt)],
+);
+
+/** A meeting or resource request a team member opened. Read markers are per thread, per side. */
+export const programThreads = pgTable(
+  "program_threads",
+  {
+    id: uuid("id").primaryKey(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id),
+    kind: programThreadKind("kind").notNull(),
+    state: programThreadState("state").notNull().default("open"),
+    openedByUserId: uuid("opened_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    lastTeamMessageAt: timestamp("last_team_message_at", { withTimezone: true }),
+    lastAdminMessageAt: timestamp("last_admin_message_at", { withTimezone: true }),
+    adminReadAt: timestamp("admin_read_at", { withTimezone: true }),
+    teamReadAt: timestamp("team_read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("program_threads_app_idx").on(t.applicationId)],
+);
+
+export const programMessages = pgTable(
+  "program_messages",
+  {
+    id: uuid("id").primaryKey(),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => programThreads.id),
+    authorUserId: uuid("author_user_id")
+      .notNull()
+      .references(() => users.id),
+    authorRole: programMessageRole("author_role").notNull(),
+    bodyEnc: text("body_enc").notNull(),
+    /** Admin messages only: what happened when mirroring to Slack. */
+    slackStatus: programSlackStatus("slack_status"),
+    /** Non-PII detail: a skip reason, a Slack error code, or how many members weren't reached. */
+    slackDetail: text("slack_detail"),
+    slackTs: text("slack_ts"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("program_messages_thread_idx").on(t.threadId, t.createdAt),
+    check("program_messages_slack_admin_only", sql`${t.authorRole} = 'admin' OR ${t.slackStatus} IS NULL`),
+  ],
+);
+
+/** The founder took the team out of the program. One per application, never deleted. */
+export const programExits = pgTable("program_exits", {
+  applicationId: uuid("application_id")
+    .primaryKey()
+    .references(() => applications.id),
+  founderUserId: uuid("founder_user_id")
+    .notNull()
+    .references(() => users.id),
+  reasonEnc: text("reason_enc").notNull(),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }).notNull(),
+  /** When an admin first opened the team page after the exit (clears the flag). */
+  adminSeenAt: timestamp("admin_seen_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// --- Ships: an accepted team's prototype, shipped again and again (openspec/changes/weekly-ships). ---
+// Submitted ships are permanent: triggers in drizzle/0013_weekly_ships.sql refuse to delete them or
+// rewrite them after review.
+
+/** draft and needs_changes can change; submitted waits for review; approved and rejected are final. */
+export const shipStatus = pgEnum("ship_status", ["draft", "submitted", "needs_changes", "approved", "rejected"]);
+export const shipDecision = pgEnum("ship_decision", ["approve", "needs_changes", "reject"]);
+
+/** One ship of an approved application (project or aid). The founder writes it; every member adds hours. */
+export const ships = pgTable(
+  "ships",
+  {
+    id: uuid("id").primaryKey(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "restrict" }),
+    /** #1, #2, ... per application. Assigned at the first submit; a resubmission keeps it. */
+    number: integer("number"),
+    status: shipStatus("status").notNull().default("draft"),
+    /** ShipContent */
+    contentEnc: text("content_enc").notNull(),
+    savedAt: timestamp("saved_at", { withTimezone: true }).notNull(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    /** The latest review (every review is in ship_reviews). */
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedByUserId: uuid("reviewed_by_user_id").references(() => users.id),
+    /** Latest "needs changes" note or rejection message. Shown to the team. */
+    messageEnc: text("message_enc"),
+    /** Approval justification. Synced to Airtable, never shown to the team. */
+    justificationEnc: text("justification_enc"),
+    /** First time the founder saw the latest needs-changes note or rejection (outreach segments). */
+    messageSeenAt: timestamp("message_seen_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("ships_status_idx").on(t.status),
+    uniqueIndex("ships_number_per_application").on(t.applicationId, t.number),
+    uniqueIndex("ships_one_draft").on(t.applicationId).where(sql`${t.status} = 'draft'`),
+    uniqueIndex("ships_one_in_review")
+      .on(t.applicationId)
+      .where(sql`${t.status} IN ('submitted', 'needs_changes')`),
+    check("ships_numbered", sql`(${t.status} = 'draft') = (${t.number} IS NULL)`),
+    check("ships_submitted_recorded", sql`(${t.status} = 'draft') = (${t.submittedAt} IS NULL)`),
+    check(
+      "ships_review_recorded",
+      sql`(${t.reviewedAt} IS NULL) = (${t.reviewedByUserId} IS NULL)
+        AND (${t.status} NOT IN ('approved', 'needs_changes', 'rejected') OR ${t.reviewedAt} IS NOT NULL)`,
+    ),
+    check("ships_approved_justified", sql`${t.status} <> 'approved' OR ${t.justificationEnc} IS NOT NULL`),
+    check("ships_message_recorded", sql`${t.status} NOT IN ('needs_changes', 'rejected') OR ${t.messageEnc} IS NOT NULL`),
+  ],
+);
+
+/** One member's hours on one ship, read from their own Hackatime. The founder chooses `put_in`. */
+export const shipContributions = pgTable(
+  "ship_contributions",
+  {
+    shipId: uuid("ship_id")
+      .notNull()
+      .references(() => ships.id, { onDelete: "restrict" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    /** The Hackatime project name. */
+    projectEnc: text("project_enc").notNull(),
+    hackatimeIdEnc: text("hackatime_id_enc").notNull(),
+    loggedSeconds: integer("logged_seconds").notNull(),
+    /** Already claimed on that account and project when the hours were read. */
+    claimedSeconds: integer("claimed_seconds").notNull(),
+    putInSeconds: integer("put_in_seconds").notNull().default(0),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull(),
+    airtableRecordId: text("airtable_record_id"),
+    airtableSyncedAt: timestamp("airtable_synced_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.shipId, t.userId] }),
+    index("ship_contributions_user_idx").on(t.userId),
+    check(
+      "ship_contributions_hours",
+      sql`${t.loggedSeconds} >= 0 AND ${t.claimedSeconds} >= 0 AND ${t.putInSeconds} >= 0
+        AND ${t.putInSeconds} <= greatest(${t.loggedSeconds} - ${t.claimedSeconds}, 0)`,
+    ),
+  ],
+);
+
+/** Every review of a ship, in order. Append-only. */
+export const shipReviews = pgTable(
+  "ship_reviews",
+  {
+    id: uuid("id").primaryKey(),
+    shipId: uuid("ship_id")
+      .notNull()
+      .references(() => ships.id, { onDelete: "restrict" }),
+    decision: shipDecision("decision").notNull(),
+    messageEnc: text("message_enc"),
+    justificationEnc: text("justification_enc"),
+    decidedByUserId: uuid("decided_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("ship_reviews_ship_idx").on(t.shipId, t.decidedAt),
+    check(
+      "ship_reviews_decision_recorded",
+      sql`(${t.decision} = 'approve' AND ${t.justificationEnc} IS NOT NULL)
+        OR (${t.decision} IN ('needs_changes', 'reject') AND ${t.messageEnc} IS NOT NULL)`,
+    ),
+  ],
+);
+
 export const funnelStep = pgEnum("funnel_step", [
   "visit",
   "signed_in",
@@ -263,4 +507,104 @@ export const funnelEvents = pgTable(
     index("funnel_step_time_idx").on(t.step, t.createdAt),
     index("funnel_anon_idx").on(t.anonId),
   ],
+);
+
+// --- Slack outreach: DMs to participants, sent as the token owner by the in-app worker. ---
+// No message bodies or reply text are stored; campaign templates hold placeholders, not names.
+
+export const slackDmKind = pgEnum("slack_dm_kind", ["welcome", "review_update", "campaign", "stop_confirm"]);
+export const slackDmState = pgEnum("slack_dm_state", ["queued", "sending", "sent", "skipped", "failed"]);
+export const slackSuppressionReason = pgEnum("slack_suppression_reason", ["stop", "deleted"]);
+export const outreachSegment = pgEnum("outreach_segment", [
+  "signed_in_not_started",
+  "started_not_submitted",
+  "app_needs_changes_unseen",
+  "prototype_needs_changes_unseen",
+  "approved_no_prototype",
+]);
+
+export const slackCampaigns = pgTable("slack_campaigns", {
+  id: uuid("id").primaryKey(),
+  segment: outreachSegment("segment").notNull(),
+  /** Optional first-sign-in range [from, to). */
+  dateFrom: timestamp("date_from", { withTimezone: true }),
+  dateTo: timestamp("date_to", { withTimezone: true }),
+  template: text("template").notNull(),
+  createdByUserId: uuid("created_by_user_id")
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** The outbox: one row per DM to one participant. */
+export const slackDms = pgTable(
+  "slack_dms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    kind: slackDmKind("kind").notNull(),
+    campaignId: uuid("campaign_id").references(() => slackCampaigns.id),
+    state: slackDmState("state").notNull().default("queued"),
+    sendAfter: timestamp("send_after", { withTimezone: true }).notNull().defaultNow(),
+    attempts: integer("attempts").notNull().default(0),
+    /** Skip reason or Slack error code. Never the token or message text. */
+    detail: text("detail"),
+    channelId: text("channel_id"),
+    slackTs: text("slack_ts"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("slack_dms_due_idx").on(t.state, t.sendAfter),
+    index("slack_dms_user_idx").on(t.userId),
+    uniqueIndex("slack_dms_one_per_campaign").on(t.campaignId, t.userId),
+    uniqueIndex("slack_dms_one_welcome").on(t.userId).where(sql`${t.kind} = 'welcome'`),
+    uniqueIndex("slack_dms_one_stop_confirm").on(t.userId).where(sql`${t.kind} = 'stop_confirm'`),
+    uniqueIndex("slack_dms_one_queued_review").on(t.userId).where(sql`${t.kind} = 'review_update' AND ${t.state} = 'queued'`),
+    check("slack_dms_campaign_kind", sql`(${t.kind} = 'campaign') = (${t.campaignId} IS NOT NULL)`),
+    check("slack_dms_attempts", sql`${t.attempts} >= 0`),
+  ],
+);
+
+/** Opt-outs, keyed on the stable Hack Club identity. `stop` is never deleted. */
+export const slackSuppressions = pgTable(
+  "slack_suppressions",
+  {
+    hcIdHash: text("hc_id_hash").notNull(),
+    reason: slackSuppressionReason("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.hcIdHash, t.reason] })],
+);
+
+/** DM channels the worker has sent to, and how far their replies have been checked for STOP. */
+export const slackPollCursors = pgTable(
+  "slack_poll_cursors",
+  {
+    channelId: text("channel_id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    /** Newest message ts already checked; replies after it are read on the next poll. */
+    oldestTs: text("oldest_ts").notNull(),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }).notNull(),
+    lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
+  },
+  (t) => [index("slack_poll_cursors_sent_idx").on(t.lastSentAt)],
+);
+
+/** Single row (id = 1): worker health for the admin funnel page. */
+export const outreachStatus = pgTable(
+  "outreach_status",
+  {
+    id: integer("id").primaryKey(),
+    lastTickAt: timestamp("last_tick_at", { withTimezone: true }),
+    lastPollError: text("last_poll_error"),
+    lastPollErrorAt: timestamp("last_poll_error_at", { withTimezone: true }),
+    lastSendError: text("last_send_error"),
+    lastSendErrorAt: timestamp("last_send_error_at", { withTimezone: true }),
+  },
+  (t) => [check("outreach_status_single_row", sql`${t.id} = 1`)],
 );

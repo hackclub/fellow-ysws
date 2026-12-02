@@ -1,7 +1,10 @@
+import { screenshotUrl } from "@/lib/screenshots/store";
 import Link from "next/link";
 import { PortalHero } from "@/components/portal/PortalHero";
 import { LeaveButton } from "@/components/submissions/LeaveButton";
+import { ProgramSection } from "@/components/submissions/ProgramSection";
 import { PartnerProjectForm } from "@/components/submissions/PartnerProjectForm";
+import { ShipSection } from "@/components/submissions/ShipSection";
 import { StatusBox, StatusCard } from "@/components/submissions/StatusCard";
 import { TeamMembers } from "@/components/submissions/TeamMembers";
 import { interviewBookingUrl } from "@/content/portal";
@@ -10,6 +13,9 @@ import { decisionSeen, firstName, getPortalState } from "@/lib/applications/port
 import { projectsStateFor } from "@/lib/hackatime-projects";
 import { getMyPartnerProject, memberProjectsOf, membersOfApplication } from "@/lib/teams/service";
 import { isBanned } from "@/lib/applications/service";
+import { portalProgram } from "@/lib/program/team";
+import { portalShips } from "@/lib/prototypes/service";
+import { markShipMessageSeen } from "@/lib/outreach/seen";
 import { db } from "@/db";
 
 export const metadata = { title: "Applicant portal — Hack Club Fellows Fund™" };
@@ -18,13 +24,17 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
   const user = await requireUser("/submissions");
   const { app, partner } = await getPortalState(user);
   const q = await searchParams;
-  const [members, seen, partnerProject, frozen, banned] = await Promise.all([
+  const [members, seen, partnerProject, frozen, banned, program, shipTeam] = await Promise.all([
     app ? membersOfApplication(app.id) : [],
     decisionSeen(app),
     partner ? getMyPartnerProject(user.id) : null,
     partner && app?.feeMode === "each_pays" ? memberProjectsOf(app.id) : [],
     app?.status === "rejected_fraud" ? isBanned(db(), user.id) : false,
+    portalProgram(user.id),
+    portalShips(user.id),
   ]);
+  // Shown once the acceptance letter has been opened, so it never spoils the decision.
+  const showProgram = !!program && (program.applicationId !== app?.id || seen);
   // A partner sees only their own submitted project, not their teammates'.
   const ownProject = frozen.find((p) => p.userId === user.id) ?? null;
   // While the team is open, a partner on an "everyone pays" team adds their own project here.
@@ -32,6 +42,15 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
   const projects = addsProject
     ? await projectsStateFor(user.id, typeof q.hackatime === "string" ? q.hackatime : undefined)
     : null;
+  // Same gate as the program: only once the acceptance letter has been opened.
+  const showShips = !!shipTeam && (shipTeam.applicationId !== app?.id || seen);
+  // For outreach: the founder is looking at a "needs changes" note or a rejection.
+  if (showShips && shipTeam.role === "founder") await markShipMessageSeen(user.id, shipTeam.applicationId);
+  // Every member adds their own hours while the team can still ship.
+  const shipProjects =
+    showShips && !shipTeam.exited
+      ? await projectsStateFor(user.id, typeof q.hackatime === "string" ? q.hackatime : undefined, { all: true })
+      : null;
 
   return (
     <main>
@@ -58,6 +77,21 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
             your project is saved. you&apos;re ready.
           </p>
         )}
+        {q.ship === "saved" && (
+          <p className="notice" role="status">
+            your ship draft is saved.
+          </p>
+        )}
+        {q.ship === "hours" && (
+          <p className="notice" role="status">
+            your hours are added to the ship.
+          </p>
+        )}
+        {q.ship === "submitted" && (
+          <p className="notice" role="status">
+            your ship is submitted. we&apos;ll review it.
+          </p>
+        )}
         {q.partner && partner && (
           <p className="notice" role="status">
             you&apos;re a partner on a team, so you can&apos;t apply on your own until its application is decided.
@@ -66,6 +100,11 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
         {q.leave === "refused" && (
           <p className="notice" role="alert">
             your team has already applied, so you can&apos;t leave it now.
+          </p>
+        )}
+        {q.program === "left" && (
+          <p className="notice" role="status">
+            your team left the program.
           </p>
         )}
         {q.deleted && (
@@ -115,8 +154,18 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
           </section>
         )}
 
+        {showProgram && program && <ProgramSection program={program} />}
+
+        {showShips && shipTeam && <ShipSection team={shipTeam} viewerId={user.id} projects={shipProjects} />}
+
         {addsProject && partnerProject && projects && (
-          <PartnerProjectForm founderName={partnerProject.founderName} projects={projects} saved={partnerProject.project} />
+          <PartnerProjectForm
+            key={partnerProject.project?.savedAt.toISOString() ?? partnerProject.teamId}
+            founderName={partnerProject.founderName}
+            projects={projects}
+            saved={partnerProject.project}
+            screenshotUrl={screenshotUrl(partnerProject.project?.content.screenshotKey)}
+          />
         )}
         {partner?.open && partnerProject?.open && partnerProject.feeMode === "founder_pays" && (
           <p className="notice" role="status" data-testid="founder-covers">
