@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { fillProject, connectHackatime, resetDb, setProjects, signIn } from "./helpers";
+import { attachScreenshot, fillProject, connectHackatime, resetDb, setProjects, signIn } from "./helpers";
 
 test.beforeEach(resetDb);
 
@@ -78,3 +78,28 @@ for (const fixture of ["renamed.png", "rejected.svg"]) {
     await expect(page).toHaveURL(/\/apply$/);
   });
 }
+
+for (const [host, pasted, canonical] of [
+  ["GitLab", "https://gitlab.com/orpheus/tools/big-project/-/tree/main", "https://gitlab.com/orpheus/tools/big-project"],
+  ["Codeberg", "https://codeberg.org/orpheus/big-project.git", "https://codeberg.org/orpheus/big-project"],
+]) {
+  test(`a project with its code on ${host} is accepted`, async ({ page }) => {
+    const sub = `ident!e2e-${host.toLowerCase()}`;
+    await fillProject(page, sub);
+    await page.getByLabel("Code URL").fill(pasted);
+    await attachScreenshot(page);
+    await page.getByRole("button", { name: "Pay 2 hours & submit" }).click();
+    await expect(page).toHaveURL(/\/submissions/);
+    await expect(page.getByTestId("status-label")).toHaveText("Under review");
+    await expect(page.getByRole("link", { name: canonical })).toBeVisible();
+  });
+}
+
+test("a code url on a git host that isn't approved is refused", async ({ page }) => {
+  await fillProject(page, "ident!e2e-bitbucket");
+  await page.getByLabel("Code URL").fill("https://bitbucket.org/orpheus/big-project");
+  await attachScreenshot(page);
+  await page.getByRole("button", { name: "Pay 2 hours & submit" }).click();
+  await expect(page.getByText(/must be a github, gitlab or codeberg repository/)).toBeVisible();
+  await expect(page).toHaveURL(/\/apply$/);
+});

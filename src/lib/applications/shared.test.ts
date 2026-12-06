@@ -43,14 +43,33 @@ describe("validateApplication — project path", () => {
   });
 
   it.each([
-    ["https://gitlab.com/orpheus/x"],
+    ["https://gitlab.com/orpheus/x.git", "https://gitlab.com/orpheus/x"],
+    ["https://gitlab.com/group/sub-group/x/-/tree/main/src", "https://gitlab.com/group/sub-group/x"],
+    ["https://www.gitlab.com/orpheus/x/", "https://gitlab.com/orpheus/x"],
+    ["https://codeberg.org/orpheus/x.git", "https://codeberg.org/orpheus/x"],
+    ["http://Codeberg.org/orpheus/x/src/branch/main/README.md", "https://codeberg.org/orpheus/x"],
+  ])("accepts %s from another approved git host", (codeUrl, canonical) => {
+    const r = validateApplication({ ...project, codeUrl });
+    expect(r.ok && r.value.kind === "project" && r.value.content.codeUrl).toBe(canonical);
+  });
+
+  it.each([
+    ["https://bitbucket.org/orpheus/x"],
     ["https://github.com/orpheus"],
     ["github.com/orpheus/x"],
     ["https://github.com.evil.com/a/b"],
-  ])("rejects non-GitHub-repo code url %s", (codeUrl) => {
+    ["https://gitlab.com/orpheus"],
+    ["https://gitlab.com/orpheus/-/snippets"],
+    ["https://gitlab.com.evil.com/a/b"],
+    ["https://gitlab.example.com/a/b"],
+    ["https://codeberg.org/orpheus"],
+    ["https://codeberg.org.evil.com/a/b"],
+    ["https://evil.com/codeberg.org/a/b"],
+    ["ftp://codeberg.org/a/b"],
+  ])("rejects code url %s, which is no repository on an approved git host", (codeUrl) => {
     const r = validateApplication({ ...project, codeUrl });
     expect(r.ok).toBe(false);
-    expect(!r.ok && r.errors.codeUrl).toMatch(/must be a github repository/);
+    expect(!r.ok && r.errors.codeUrl).toMatch(/must be a github, gitlab or codeberg repository/);
   });
 
   it("rejects a non-http playable url", () => {
@@ -168,10 +187,17 @@ describe("validatePartnerProject", () => {
     expect(r.ok && "videoUrl" in r.value).toBe(false);
   });
 
-  it("rejects a non-github code url", () => {
-    const r = validatePartnerProject({ ...partner, codeUrl: "https://gitlab.com/ben/side-thing" });
+  it("accepts a gitlab or codeberg code url", () => {
+    for (const codeUrl of ["https://gitlab.com/ben/side-thing", "https://codeberg.org/ben/side-thing"]) {
+      const r = validatePartnerProject({ ...partner, codeUrl });
+      expect(r.ok && r.value.codeUrl).toBe(codeUrl);
+    }
+  });
+
+  it("rejects a code url on a git host that is not approved", () => {
+    const r = validatePartnerProject({ ...partner, codeUrl: "https://bitbucket.org/ben/side-thing" });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors.codeUrl).toMatch(/github repository/);
+    if (!r.ok) expect(r.errors.codeUrl).toMatch(/github, gitlab or codeberg repository/);
   });
 
   it("requires a description and a playable url", () => {

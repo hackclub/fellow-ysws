@@ -85,6 +85,38 @@ export function normalizeGithubRepo(raw: string): string | null {
   return `https://github.com/${m[1]}/${m[2]}`;
 }
 
+/** One owner, group or repository name on GitLab and Codeberg. */
+const REPO_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+
+/**
+ * Canonical repository URL on an approved git host (GitHub, GitLab.com or Codeberg), or null.
+ * GitLab projects can sit in nested groups, so its path runs up to the "/-/" that starts a sub-page.
+ */
+export function normalizeCodeUrl(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "github.com") return normalizeGithubRepo(raw);
+  if (host !== "gitlab.com" && host !== "codeberg.org") return null;
+
+  let segments = u.pathname.split("/").filter(Boolean);
+  if (host === "gitlab.com") {
+    const subPage = segments.indexOf("-");
+    if (subPage !== -1) segments = segments.slice(0, subPage);
+  } else {
+    segments = segments.slice(0, 2);
+  }
+  if (segments.length < 2) return null;
+  segments[segments.length - 1] = segments[segments.length - 1].replace(/\.git$/, "");
+  if (!segments.every((s) => REPO_SEGMENT.test(s))) return null;
+  return `https://${host}/${segments.join("/")}`;
+}
+
 export function isHttpUrl(raw: string): boolean {
   try {
     const u = new URL(raw.trim());
@@ -144,8 +176,12 @@ const projectFields = {
     .trim()
     .min(1, "add a code url")
     .transform((v, ctx) => {
-      const repo = normalizeGithubRepo(v);
-      if (!repo) ctx.addIssue({ code: "custom", message: "the code url must be a github repository, like https://github.com/you/project" });
+      const repo = normalizeCodeUrl(v);
+      if (!repo)
+        ctx.addIssue({
+          code: "custom",
+          message: "the code url must be a github, gitlab or codeberg repository, like https://github.com/you/project",
+        });
       return repo ?? v;
     }),
   playableUrl: z

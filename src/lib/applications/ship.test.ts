@@ -17,9 +17,16 @@ describe("validateShip", () => {
     expect(r.ok && Object.keys(r.value).sort()).toEqual(["codeUrl", "description", "playableUrl"]);
   });
 
-  it("requires a GitHub repository for the code URL", () => {
-    const r = validateShip({ ...ok, codeUrl: "https://gitlab.com/a/b" });
-    expect(!r.ok && r.errors.codeUrl).toMatch(/github repository/);
+  it("accepts a GitLab or Codeberg repository for the code URL", () => {
+    for (const codeUrl of ["https://gitlab.com/a/b", "https://codeberg.org/a/b"]) {
+      const r = validateShip({ ...ok, codeUrl: `${codeUrl}.git` });
+      expect(r.ok && r.value.codeUrl).toBe(codeUrl);
+    }
+  });
+
+  it("requires a repository on an approved git host for the code URL", () => {
+    const r = validateShip({ ...ok, codeUrl: "https://bitbucket.org/a/b" });
+    expect(!r.ok && r.errors.codeUrl).toMatch(/github, gitlab or codeberg repository/);
   });
 
   it("requires an http(s) playable URL", () => {
