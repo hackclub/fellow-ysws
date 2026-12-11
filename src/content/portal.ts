@@ -19,7 +19,7 @@ export const HERO_PHOTO = {
 export type LetterOutcome = "interview" | "admitted" | "rejected";
 
 /** Where an invited founder books the second-round interview. */
-export const INTERVIEW_BOOKING_URL = "https://calendly.com/sebastianhernandez-hackclub/2nd-round-hack-club-fellows";
+export const INTERVIEW_BOOKING_URL = "https://calendly.com/sebastianhernandez-hackclub/1-on-1-chat";
 
 /**
  * The booking link, prefilled for the founder. `utm_content` carries the application id so a
