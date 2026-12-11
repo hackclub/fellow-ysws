@@ -22,7 +22,7 @@ When an application is invited to interview, the applicant portal SHALL show "De
 - **THEN** the interview letter shows it as "A note from the team"
 
 ### Requirement: Founder books the interview
-Only the founder SHALL be offered the interview booking link, both on the interview letter and on their status card after reading it. The link SHALL open `https://calendly.com/sebastianhernandez-hackclub/2nd-round-hack-club-fellows` in a new tab.
+Only the founder SHALL be offered the interview booking link, both on the interview letter and on their status card after reading it. The link SHALL open `https://calendly.com/sebastianhernandez-hackclub/1-on-1-chat` in a new tab.
 
 #### Scenario: Founder sees the booking button
 - **WHEN** a founder has read their interview letter and returns to their portal
