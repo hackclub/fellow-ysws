@@ -9,6 +9,8 @@ export const fake = {
   projects: new Map<string, { name: string; total_seconds: number }[]>(), // sub -> projects
   hackatimeIds: new Map<string, number | null>(), // sub -> Hackatime id (null: /me fails); default 4242
   hackatimeDown: false,
+  /** `${sub}|${project}` -> coding spans as [start, end] instants, for Fellows Lite's per-day read. */
+  spans: new Map<string, [Date, Date][]>(),
   youtubeDown: false,
   /** Records created in the fake Airtable table, in order. */
   airtable: [] as { id: string; fields: Record<string, unknown> }[],
@@ -56,6 +58,7 @@ export const fake = {
     this.projects.clear();
     this.hackatimeIds.clear();
     this.hackatimeDown = false;
+    this.spans.clear();
     this.airtable = [];
     this.airtableFailStatus = null;
   },
@@ -93,6 +96,19 @@ async function handle(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     const who = fake.tokens.get(auth);
     if (!who) return json({ error: "Unauthorized" }, 401);
     return json({ projects: fake.projects.get(who.sub) ?? [] });
+  }
+  if (url.pathname === "/api/v1/users/my/heartbeats/spans") {
+    if (fake.hackatimeDown) return json({ error: "down" }, 503);
+    const who = fake.tokens.get(auth);
+    if (!who) return json({ error: "Unauthorized" }, 401);
+    const from = new Date(url.searchParams.get("start_date") ?? 0).getTime();
+    const to = new Date(url.searchParams.get("end_date") ?? Date.now()).getTime();
+    // Like Hackatime: only heartbeats inside the range make spans, so spans are clipped to it.
+    const spans = (fake.spans.get(`${who.sub}|${url.searchParams.get("project")}`) ?? [])
+      .map(([a, b]) => [Math.max(a.getTime(), from), Math.min(b.getTime(), to)])
+      .filter(([a, b]) => b > a)
+      .map(([a, b]) => ({ start_time: a / 1000, end_time: b / 1000, duration: Math.round((b - a) / 1000) }));
+    return json({ spans });
   }
   if (url.pathname === "/api/v1/authenticated/me") {
     const who = fake.tokens.get(auth);

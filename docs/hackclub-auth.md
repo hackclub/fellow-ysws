@@ -33,3 +33,16 @@ We read claims from the userinfo endpoint with the access token, then discard th
 
 ## Status
 - [ ] Verified end-to-end with a registered app (task 1.2) — needs a real client id/secret.
+
+## Second redirect URI (Fellows Lite)
+
+Fellows Lite runs on its own host (`LITE_APP_URL`) and signs people in through the same Hack Club Auth app, with its own callback:
+
+```
+${LITE_APP_URL}/auth/callback
+```
+
+Add it to the app's redirect URIs at https://auth.hackclub.com/developer/apps, next to Fund's `${APP_URL}/auth/hackclub/callback`. Lite sends the same client id, secret and scopes; only `redirect_uri` differs. A session made on the Lite host is a host-only cookie, so it does not sign the person in to Fund (and the other way round).
+
+- [ ] Confirmed that the registered app accepts two redirect URIs and that a sign-in completes through the Lite one. Not yet done: it needs access to the registered app. The mock provider used in tests accepts any redirect URI, so the tests don't prove this.
+

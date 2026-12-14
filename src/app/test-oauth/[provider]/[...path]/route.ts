@@ -15,12 +15,14 @@ const g = globalThis as unknown as {
     codes: Map<string, Identity>;
     tokens: Map<string, Identity>;
     projects: Map<string, Project[]>;
+    /** `${sub}|${project}` -> coding spans as [start, end] ISO instants (Fellows Lite's per-day read). */
+    spans: Map<string, [string, string][]>;
     down: boolean;
   };
   __mockR2?: Map<string, ArrayBuffer>;
   __mockSlack?: { opened: string[][]; posts: { channel: string; text: string }[] };
 };
-const state = (g.__mockOAuth ??= { codes: new Map(), tokens: new Map(), projects: new Map(), down: false });
+const state = (g.__mockOAuth ??= { codes: new Map(), tokens: new Map(), projects: new Map(), spans: new Map(), down: false });
 const r2 = (g.__mockR2 ??= new Map());
 const slack = (g.__mockSlack ??= { opened: [], posts: [] });
 
@@ -107,6 +109,18 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     return NextResponse.json({ id: mockHackatimeId(who.sub), emails: [who.email], slack_id: who.slack_id });
   }
+  if (route === "api/v1/users/my/heartbeats/spans") {
+    if (state.down) return NextResponse.json({ error: "down" }, { status: 503 });
+    if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const from = new Date(q.get("start_date") ?? 0).getTime();
+    const to = new Date(q.get("end_date") ?? Date.now()).getTime();
+    const stored: [string, string][] = state.spans.get(`${who.sub}|${q.get("project")}`) ?? [];
+    const spans = stored
+      .map(([a, b]): [number, number] => [Math.max(new Date(a).getTime(), from), Math.min(new Date(b).getTime(), to)])
+      .filter(([a, b]) => b > a)
+      .map(([a, b]) => ({ start_time: a / 1000, end_time: b / 1000, duration: Math.round((b - a) / 1000) }));
+    return NextResponse.json({ spans });
+  }
   if (route === "api/v1/authenticated/projects") {
     if (state.down) return NextResponse.json({ error: "down" }, { status: 503 });
     if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -170,9 +184,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const body = JSON.parse(form.get("json") ?? "{}") as {
       sub?: string;
       projects?: Project[];
+      spans?: { project: string; ranges: [string, string][] };
       down?: boolean;
     };
     if (body.sub && body.projects) state.projects.set(body.sub, body.projects);
+    if (body.sub && body.spans) state.spans.set(`${body.sub}|${body.spans.project}`, body.spans.ranges);
     if (typeof body.down === "boolean") state.down = body.down;
     return NextResponse.json({ ok: true });
   }

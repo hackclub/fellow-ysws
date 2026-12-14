@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.E2E_PORT ?? 3471);
+export const LITE_URL = `http://lite.localhost:${PORT}`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -20,6 +21,8 @@ export default defineConfig({
     env: {
       E2E_TEST_MODE: "1",
       APP_URL: `http://localhost:${PORT}`,
+      // Fellows Lite's own host. Browsers resolve *.localhost to this machine.
+      LITE_APP_URL: `http://lite.localhost:${PORT}`,
       HACKCLUB_AUTH_URL: `http://localhost:${PORT}/test-oauth/hackclub`,
       HACKATIME_URL: `http://localhost:${PORT}/test-oauth/hackatime`,
       YOUTUBE_OEMBED_URL: `http://localhost:${PORT}/test-oauth/youtube/oembed`,

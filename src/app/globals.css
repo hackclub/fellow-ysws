@@ -58,6 +58,31 @@ body {
   min-height: 100vh;
 }
 
+/* Soft orbs of colour behind every page (BackgroundOrbs). Script moves each orb away from the
+   pointer. They are still otherwise: a constant drift costs every visitor CPU for decoration. */
+.bg-orbs {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bg-orb {
+  position: absolute;
+  left: var(--orb-x);
+  top: var(--orb-y);
+  width: var(--orb-size);
+  height: var(--orb-size);
+  margin: calc(var(--orb-size) / -2) 0 0 calc(var(--orb-size) / -2);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--orb-tint) 0%, transparent 68%);
+}
+@media print {
+  .bg-orbs {
+    display: none;
+  }
+}
+
 h1,
 h2,
 h3 {

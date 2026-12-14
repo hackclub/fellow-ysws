@@ -45,4 +45,23 @@ describe("parseEnv", () => {
     expect(parseEnv({ ...valid, SLACK_WORKER: "on" }).SLACK_WORKER).toBe("on");
     expect(() => parseEnv({ ...valid, SLACK_WORKER: "yes" })).toThrow(/SLACK_WORKER/);
   });
+
+  it("leaves Fellows Lite off unless its address is set", () => {
+    const unset = { ...valid };
+    delete unset.LITE_APP_URL;
+    delete unset.LITE_LAPSE_HOSTS;
+    const env = parseEnv(unset);
+    expect(env.LITE_APP_URL).toBeUndefined();
+    expect(env.LITE_LAPSE_HOSTS).toBe("lapse.hackclub.com");
+    expect(parseEnv({ ...valid, LITE_APP_URL: "" }).LITE_APP_URL).toBeUndefined();
+    expect(parseEnv({ ...valid, LITE_APP_URL: "https://lite.example.com" }).LITE_APP_URL).toBe("https://lite.example.com");
+    expect(() => parseEnv({ ...valid, LITE_APP_URL: "lite.example.com" })).toThrow(/LITE_APP_URL/);
+  });
+
+  it("accepts a list of Lapse hosts and refuses anything that isn't hosts", () => {
+    expect(parseEnv({ ...valid, LITE_LAPSE_HOSTS: "lapse.hackclub.com, lapse.example.org" }).LITE_LAPSE_HOSTS).toBe(
+      "lapse.hackclub.com, lapse.example.org",
+    );
+    expect(() => parseEnv({ ...valid, LITE_LAPSE_HOSTS: "https://lapse.hackclub.com/x" })).toThrow(/LITE_LAPSE_HOSTS/);
+  });
 });

@@ -99,6 +99,13 @@
       "when": 1796157413447,
       "tag": "0013_weekly_ships",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797007695196,
+      "tag": "0014_fellows_lite",
+      "breakpoints": true
     }
   ]
 }

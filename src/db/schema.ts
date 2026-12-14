@@ -3,6 +3,7 @@ import { SECONDS_PER_APPLICANT } from "../lib/hackatime-shared";
 import {
   bigserial,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -607,4 +608,195 @@ export const outreachStatus = pgTable(
     lastSendErrorAt: timestamp("last_send_error_at", { withTimezone: true }),
   },
   (t) => [check("outreach_status_single_row", sql`${t.id} = 1`)],
+);
+
+// --- Fellows Lite: a separate program with no application. Nothing above this line knows about it. ---
+// See openspec/changes/fellows-lite/design.md. Days are calendar dates in the participant's timezone.
+
+/** Someone who joined Lite. The timezone decides where their days begin and is fixed at joining. */
+export const liteParticipants = pgTable("lite_participants", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  timezone: text("timezone").notNull(),
+  joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A solo project. Its Hackatime project is chosen at creation and never changes. */
+export const liteProjects = pgTable(
+  "lite_projects",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull().unique(),
+    nameEnc: text("name_enc").notNull(),
+    descriptionEnc: text("description_enc").notNull(),
+    hackatimeProjectEnc: text("hackatime_project_enc").notNull(),
+    hackatimeIdEnc: text("hackatime_id_enc").notNull(),
+    /** Keyed hash of the Hackatime account id and project name, so one can't be linked twice. */
+    hackatimeKey: text("hackatime_key").notNull(),
+    hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lite_projects_one_link_per_owner").on(t.userId, t.hackatimeKey), index("lite_projects_user_idx").on(t.userId)],
+);
+
+export const liteShipStatus = pgEnum("lite_ship_status", ["draft", "submitted", "needs_changes", "approved", "rejected"]);
+export const liteShipDecision = pgEnum("lite_ship_decision", ["approve", "needs_changes", "reject"]);
+
+/** One ship of a project. Numbered at first submit; permanent from then on. */
+export const liteShips = pgTable(
+  "lite_ships",
+  {
+    id: uuid("id").primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => liteProjects.id, { onDelete: "cascade" }),
+    number: integer("number"),
+    status: liteShipStatus("status").notNull().default("draft"),
+    /** ShipContent (see src/lib/applications/shared.ts). */
+    contentEnc: text("content_enc").notNull(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    /** The last day this submission covers: the day before it was submitted. */
+    throughDay: date("through_day", { mode: "string" }),
+    /** The reviewer's note (needs changes) or message (rejected), shown to the participant. */
+    messageEnc: text("message_enc"),
+    /** The reviewer's internal reason for approving. Never shown to the participant. */
+    justificationEnc: text("justification_enc"),
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lite_ships_one_draft").on(t.projectId).where(sql`${t.status} = 'draft'`),
+    uniqueIndex("lite_ships_one_in_review").on(t.projectId).where(sql`${t.status} IN ('submitted', 'needs_changes')`),
+    uniqueIndex("lite_ships_number").on(t.projectId, t.number),
+    index("lite_ships_status_idx").on(t.status, t.submittedAt),
+    check("lite_ships_numbered_once_submitted", sql`(${t.status} = 'draft') = (${t.number} IS NULL)`),
+    check("lite_ships_number_positive", sql`${t.number} IS NULL OR ${t.number} > 0`),
+  ],
+);
+
+/** Every review of every submission. Append-only. */
+export const liteShipReviews = pgTable(
+  "lite_ship_reviews",
+  {
+    id: uuid("id").primaryKey(),
+    shipId: uuid("ship_id")
+      .notNull()
+      .references(() => liteShips.id, { onDelete: "cascade" }),
+    decision: liteShipDecision("decision").notNull(),
+    messageEnc: text("message_enc"),
+    justificationEnc: text("justification_enc"),
+    decidedByUserId: uuid("decided_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("lite_ship_reviews_ship_idx").on(t.shipId, t.decidedAt)],
+);
+
+/** A project's Hackatime time on one day. `ship_id` is set while a ship covers the day. */
+export const liteDays = pgTable(
+  "lite_days",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => liteProjects.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    hackatimeSeconds: integer("hackatime_seconds").notNull().default(0),
+    syncedAt: timestamp("synced_at", { withTimezone: true }),
+    shipId: uuid("ship_id").references(() => liteShips.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.day] }),
+    index("lite_days_ship_idx").on(t.shipId),
+    check("lite_days_seconds_range", sql`${t.hackatimeSeconds} >= 0 AND ${t.hackatimeSeconds} <= 90000`),
+  ],
+);
+
+/** Business work: a Lapse recording, how long it was, and what the participant learned. */
+export const liteLapseEntries = pgTable(
+  "lite_lapse_entries",
+  {
+    id: uuid("id").primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => liteProjects.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The day it was added, in the participant's timezone. Never backdated. */
+    day: date("day", { mode: "string" }).notNull(),
+    urlEnc: text("url_enc").notNull(),
+    /** Keyed hash of the link, so no recording is used twice by anyone. */
+    urlKey: text("url_key").notNull().unique(),
+    minutes: integer("minutes").notNull(),
+    journalEnc: text("journal_enc").notNull(),
+    /** Set by a reviewer: the entry pays nothing and doesn't count toward a productive day. */
+    struckAt: timestamp("struck_at", { withTimezone: true }),
+    struckByUserId: uuid("struck_by_user_id").references(() => users.id),
+    shipId: uuid("ship_id").references(() => liteShips.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("lite_lapse_project_day_idx").on(t.projectId, t.day),
+    index("lite_lapse_ship_idx").on(t.shipId),
+    check("lite_lapse_minutes_range", sql`${t.minutes} BETWEEN 1 AND 480`),
+    check("lite_lapse_strike_recorded", sql`(${t.struckAt} IS NULL) = (${t.struckByUserId} IS NULL)`),
+  ],
+);
+
+/** The hourly rate, in hundredths of a coin. Append-only: a new row is a new rate from `effective_at`. */
+export const liteRates = pgTable(
+  "lite_rates",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    coinsPerHour: integer("coins_per_hour").notNull(),
+    effectiveAt: timestamp("effective_at", { withTimezone: true }).notNull().defaultNow(),
+    setByUserId: uuid("set_by_user_id")
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [index("lite_rates_effective_idx").on(t.effectiveAt), check("lite_rates_nonneg", sql`${t.coinsPerHour} >= 0`)],
+);
+
+/**
+ * A paid day. Written once when a ship is approved and never changed or deleted: the hours, rate
+ * and multiplier are frozen here so later rate changes and streak resets can't touch them.
+ */
+export const liteLedger = pgTable(
+  "lite_ledger",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => liteProjects.id),
+    shipId: uuid("ship_id")
+      .notNull()
+      .references(() => liteShips.id),
+    day: date("day", { mode: "string" }).notNull(),
+    hackatimeSeconds: integer("hackatime_seconds").notNull(),
+    lapseSeconds: integer("lapse_seconds").notNull(),
+    /** Coins per hour, in hundredths. */
+    rate: integer("rate").notNull(),
+    /** In hundredths: 100 to 200. */
+    multiplier: integer("multiplier").notNull(),
+    /** In hundredths. */
+    coins: integer("coins").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lite_ledger_day_paid_once").on(t.projectId, t.day),
+    index("lite_ledger_user_idx").on(t.userId),
+    index("lite_ledger_ship_idx").on(t.shipId),
+    check("lite_ledger_multiplier_range", sql`${t.multiplier} BETWEEN 100 AND 200`),
+    check("lite_ledger_nonneg", sql`${t.hackatimeSeconds} >= 0 AND ${t.lapseSeconds} >= 0 AND ${t.rate} >= 0 AND ${t.coins} >= 0`),
+  ],
 );

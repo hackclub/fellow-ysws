@@ -95,6 +95,34 @@ The server validates all of these when it starts and lists every bad variable in
 
 Optional. Without it, the program CRM works on the platform only and outreach DMs are skipped. Setup, scopes, outreach and the first-test checklists are in [docs/slack.md](docs/slack.md).
 
+## Fellows Lite
+
+Fellows Lite is a second, separate program served by this same app on its own host. It has no application: people sign in, start a project, log work each day and get paid in coins when a ship is approved. Its code is under `src/app/lite/`, `src/components/lite/` and `src/lib/lite/`, and its tables all start with `lite_`. Fund's pages don't link to it and it doesn't link to Fund.
+
+It is off until `LITE_APP_URL` is set. While it's off, every Lite page is not found and Fund behaves exactly as before.
+
+| Variable | Notes |
+| --- | --- |
+| `LITE_APP_URL` | Lite's public address, e.g. `https://lite.example.org`. Requests whose host matches it are served the Lite pages. Leave unset to keep Lite off. |
+| `LITE_LAPSE_HOSTS` | Comma-separated hosts accepted for Lapse links. Default `lapse.hackclub.com`. |
+
+Lite uses the same two OAuth apps as Fund, each with one more redirect URI:
+
+- **Hack Club Auth:** `${LITE_APP_URL}/auth/callback`
+- **Hackatime:** `${LITE_APP_URL}/auth/hackatime/callback`
+
+To try it locally, add `LITE_APP_URL=http://lite.localhost:3000` to `.env`, run `npm run dev` and open http://lite.localhost:3000 (browsers resolve `*.localhost` to this machine). In test mode the mock providers accept the Lite redirect URIs as they are.
+
+To launch:
+
+1. Deploy with `LITE_APP_URL` unset. The migration only adds tables.
+2. Point the Lite subdomain's DNS at the app.
+3. Add the two redirect URIs above to the OAuth apps.
+4. Set `LITE_APP_URL` (and `LITE_LAPSE_HOSTS` if Lapse lives elsewhere) and redeploy.
+5. Sign in on the Lite host as an admin and set the hourly rate at `/admin/rate`. Until a rate is set, days are worth 0 coins, and a day keeps the rate it began with.
+
+To turn it off again, unset `LITE_APP_URL` and redeploy. The tables stay.
+
 ## Data protection
 
 - PII (name, email, Hack Club id, Slack id), every application field, reviewer notes, and program CRM text (admin notes, milestones, request messages, exit reasons) are encrypted with AES-256-GCM before they reach Postgres. Each ciphertext is bound to its table, column and row, so copying it to another row makes decryption fail. Timestamps, statuses, application type and hour counts stay in plaintext.

@@ -8,6 +8,16 @@ const schema = z
   .object({
     DATABASE_URL: z.string().url(),
     APP_URL: z.string().url(),
+    /** Fellows Lite's own address (e.g. https://lite.fellows.hackclub.com). Unset: Lite is off. */
+    LITE_APP_URL: z.preprocess((value) => (value === "" ? undefined : value), z.string().url().optional()),
+    /** Comma-separated hosts a Lapse link may be on. */
+    LITE_LAPSE_HOSTS: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z
+        .string()
+        .regex(/^[a-z0-9.-]+(\s*,\s*[a-z0-9.-]+)*$/i, "must be a comma-separated list of hosts")
+        .default("lapse.hackclub.com"),
+    ),
     HACKCLUB_AUTH_URL: z.string().url().default("https://auth.hackclub.com"),
     HACKATIME_URL: z.string().url().default("https://hackatime.hackclub.com"),
     YOUTUBE_OEMBED_URL: z.string().url().default("https://www.youtube.com/oembed"),

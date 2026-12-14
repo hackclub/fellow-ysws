@@ -1,0 +1,160 @@
+/* Fellows Lite only: every rule is scoped under .lite (set by LiteShell), so Fund pages are untouched. */
+.lite {
+  display: contents;
+}
+.lite .lite-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px;
+}
+.lite .lite-stat {
+  border: 1px solid currentColor;
+  padding: 14px 16px;
+}
+.lite .lite-stat-value {
+  font-size: 2rem;
+  line-height: 1.1;
+}
+.lite .lite-meter {
+  height: 8px;
+  border: 1px solid currentColor;
+}
+.lite .lite-meter > span {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+.lite .lite-journal {
+  white-space: pre-wrap;
+  border-left: 2px solid currentColor;
+  padding-left: 12px;
+  margin: 0;
+}
+.lite .lite-struck {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.lite .lite-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 20px;
+}
+.lite .lite-card img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Home page */
+.lite .lite-signups {
+  font-size: var(--text-md);
+}
+/* "Join (faces)(100k+) likeminded teens": a rounded pill with overlapping round photos. */
+.lite .lite-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 18px;
+  /* Still reads as a pill when a narrow screen wraps it onto two lines. */
+  border-radius: 30px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+  font-size: var(--text-md);
+}
+.lite .lite-pill:hover {
+  border-color: var(--line-strong);
+}
+.lite .lite-faces {
+  display: inline-flex;
+  align-items: center;
+}
+.lite .lite-faces > * {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--bg);
+  box-sizing: border-box;
+}
+.lite .lite-faces > * + * {
+  margin-left: -10px;
+}
+.lite .lite-faces img {
+  object-fit: cover;
+  background: var(--line);
+}
+.lite .lite-faces-count {
+  display: grid;
+  place-items: center;
+  background: var(--line);
+  color: var(--ink);
+  width: auto;
+  min-width: 36px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+}
+.lite .lite-actions {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.lite .lite-about {
+  padding: 24px;
+  font-size: var(--text-md);
+  max-width: 760px;
+}
+/* The flow: two steps, a split into two paths, then the paths meet again. */
+.lite .lite-flow {
+  display: grid;
+  gap: 28px;
+  justify-items: center;
+}
+.lite .lite-flow-col {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 28px;
+  width: min(100%, 420px);
+}
+.lite .lite-flow-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 420px));
+  gap: 28px 40px;
+  width: 100%;
+  justify-content: center;
+  align-items: start;
+  border-block: 1px dashed var(--line);
+  padding-block: 28px;
+}
+.lite .lite-flow-split .lite-flow-col {
+  width: 100%;
+}
+.lite .lite-flow-label {
+  text-transform: uppercase;
+  font-size: 1.1rem;
+  margin: 0;
+}
+.lite .lite-step {
+  position: relative;
+  height: 100%;
+}
+/* A down arrow between one step and the next in the same column. */
+.lite .lite-flow-col > li + li .lite-step::before {
+  content: "↓";
+  position: absolute;
+  top: -26px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--ink-muted);
+  line-height: 1;
+}
+@media (max-width: 680px) {
+  .lite .lite-flow-split {
+    grid-template-columns: 1fr;
+  }
+}
