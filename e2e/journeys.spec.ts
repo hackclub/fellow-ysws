@@ -59,7 +59,7 @@ test("project applicant is invited to interview, books it, and is selected", asy
   await expect(book).toHaveAttribute("target", "_blank");
   const href = await book.getAttribute("href");
   const url = new URL(href!);
-  expect(`${url.origin}${url.pathname}`).toBe("https://calendly.com/sebastianhernandez-hackclub/2nd-round-hack-club-fellows");
+  expect(`${url.origin}${url.pathname}`).toBe("https://calendly.com/sebastianhernandez-hackclub/1-on-1-chat");
   expect(url.searchParams.get("name")).toBe("Test ident!j-project");
   expect(url.searchParams.get("email")).toBeTruthy();
   expect(url.searchParams.get("utm_content")).toBe(appId);

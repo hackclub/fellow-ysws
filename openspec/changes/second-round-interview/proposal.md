@@ -6,7 +6,7 @@ Approving an application today admits the team straight into FELLOWS FUND™. Th
 
 ## What Changes
 
-- **BREAKING (review flow):** First-pass "Approve" no longer admits. It moves the application to a new `interview` status and invites the founder to book a second-round interview on Calendly (`https://calendly.com/sebastianhernandez-hackclub/2nd-round-hack-club-fellows`).
+- **BREAKING (review flow):** First-pass "Approve" no longer admits. It moves the application to a new `interview` status and invites the founder to book a second-round interview on Calendly (`https://calendly.com/sebastianhernandez-hackclub/1-on-1-chat`).
 - New round-2 decision on applications in `interview`: **Select** (→ `approved`, the existing "you're in" letter), **Cut** (→ `rejected_cut`, the existing rejection letter; they can apply again), or **Fraud** (→ `rejected_fraud`, same ban rules as round 1). "Needs changes" is not available in round 2.
 - Both rounds are recorded separately (who decided, when, note, internal justification) so the first-pass record isn't overwritten by the second.
 - Applicant portal gets an interview letter ("you made it to round two") behind the existing "Decision ready" reveal. After it's read, the founder's status card keeps a **Book your interview** button. Partners see the same status but are told the founder books, with no link.
