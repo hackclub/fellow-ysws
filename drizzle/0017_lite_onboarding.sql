@@ -1,0 +1,2 @@
+ALTER TABLE "lite_participants" ADD COLUMN "tour_seen_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "lite_participants" ADD COLUMN "checklist_dismissed_at" timestamp with time zone;

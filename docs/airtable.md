@@ -71,3 +71,46 @@ that drops the trigger first.
 
 Not filled: the "What are we doing well? / How can we improve?" survey fields, and the
 other justification and automation fields.
+
+## Unified database lookup (automatic financial aid)
+
+Separate from the sync above, and read-only. The app asks the unified database (the Airtable base of
+everyone's approved Hack Club projects) one question per person: does this email have a record?
+Someone with no record is new to Hack Club, and a team with at least one new member gets financial
+aid without writing a reason. Code: `src/lib/unified/lookup.ts` (the request) and
+`src/lib/unified/newcomers.ts` (when it runs and where the answer is kept). The rules are in
+`openspec/changes/auto-aid-for-newcomers/`.
+
+| Variable | What it is |
+| --- | --- |
+| `UNIFIED_PAT_TOKEN` | A personal access token with **read-only** access (`data.records:read`) to the unified base. Never reuse `AIRTABLE_PAT`: that one can write to the YSWS table |
+| `UNIFIED_APP_NAME` | The unified base id (`app…`) |
+| `UNIFIED_TABLE_NAME` | The table id (`tbl…`) or name |
+| `UNIFIED_EMAIL_FIELD` | The field holding each record's email. Defaults to `Email` |
+
+The lookup is off unless the token, base and table are all set. With it off, aid works as it did
+before: self-reported, one request per person.
+
+What is sent: one `GET` per person with a `filterByFormula` matching their sign-in email
+(trimmed, lowercased), `maxRecords=1`, and only the email field requested. Nothing is written to
+Airtable, and the email is never logged.
+
+What is kept: `users.newcomer` (yes or no) and `users.newcomer_checked_at`. A person is looked up
+once. After that the stored answer is used, even if they get a record later.
+
+When it runs: at sign-in, and again when someone without a stored answer opens `/apply`, a team
+invite, or `/submissions`. A lookup that fails (timeout after 4 seconds, rate limit, rejected token,
+unexpected response) stores nothing and is never read as "new". It's tried again on the next of
+those page loads.
+
+### Before turning it on
+
+A wrong table or field name that Airtable still accepts would find no record for anyone, and
+everyone would look new. Check it once, with the variables set:
+
+1. Sign in with an account whose email **is** in the unified database. `users.newcomer` for that
+   user must be `false`.
+2. Sign in with an account whose email is **not** in it. `users.newcomer` must be `true`.
+
+If the first one comes back `true`, the table or field is wrong: fix it, then clear that user's
+`newcomer` and `newcomer_checked_at` so they're looked up again.

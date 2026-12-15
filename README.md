@@ -2,6 +2,8 @@
 
 The application site for Fellows Fund™: a landing page, the application form, an applicant status page, and an admin area for reviewing applications and watching the funnel.
 
+The Fund and Fellows Lite home pages are the same sections with different words. The sections are in `src/components/landing/sections.tsx`; the words are in `src/content/landing.tsx` (Fund), `src/content/lite-landing.tsx` (Lite) and `src/content/compare.ts` (the comparison table, the Slack pill and the Hack Club claims both pages share). To add a hero photo, put the file under `public/` and set `heroPhoto.src` in the page's content file. Lite's public project list is at `/projects` on the Lite address.
+
 Applicants pick one of two paths:
 
 - **Project:** sign in with Hack Club, connect Hackatime, pick a project with at least 2 hours logged, and add a GitHub repo, a playable URL, a description, and a screenshot. The program credits only 2 hours of that project.
@@ -94,6 +96,68 @@ The server validates all of these when it starts and lists every bad variable in
 ### Slack (program CRM)
 
 Optional. Without it, the program CRM works on the platform only and outreach DMs are skipped. Setup, scopes, outreach and the first-test checklists are in [docs/slack.md](docs/slack.md).
+
+## Fellows Lite
+
+Fellows Lite is a second, separate program served by this same app on its own host. It has no application: people sign in, start a project, log work each day and get paid in coins when a ship is approved. Its code is under `src/app/lite/`, `src/components/lite/` and `src/lib/lite/`, and its tables all start with `lite_`. Fund's pages don't link to it and it doesn't link to Fund.
+
+It is off until `LITE_APP_URL` is set. While it's off, every Lite page is not found and Fund behaves exactly as before.
+
+| Variable | Notes |
+| --- | --- |
+| `LITE_APP_URL` | Lite's public address, e.g. `https://lite.example.org`. Requests whose host matches it are served the Lite pages. Leave unset to keep Lite off. |
+| `LITE_LAPSE_HOSTS` | Comma-separated hosts accepted for Lapse links. Default `lapse.hackclub.com`. |
+
+Lite uses the same two OAuth apps as Fund, each with one more redirect URI:
+
+- **Hack Club Auth:** `${LITE_APP_URL}/auth/callback`
+- **Hackatime:** `${LITE_APP_URL}/auth/hackatime/callback`
+
+To try it locally, add `LITE_APP_URL=http://lite.localhost:3000` to `.env`, run `npm run dev` and open http://lite.localhost:3000 (browsers resolve `*.localhost` to this machine). In test mode the mock providers accept the Lite redirect URIs as they are.
+
+To launch:
+
+1. Deploy with `LITE_APP_URL` unset. The migration only adds tables.
+2. Point the Lite subdomain's DNS at the app.
+3. Add the two redirect URIs above to the OAuth apps.
+4. Set `LITE_APP_URL` (and `LITE_LAPSE_HOSTS` if Lapse lives elsewhere) and redeploy.
+5. Sign in on the Lite host as an admin and set the hourly rate at `/admin/rate`. Until a rate is set, days are worth 0 coins, and a day keeps the rate it began with.
+
+To turn it off again, unset `LITE_APP_URL` and redeploy. The tables stay.
+
+### The city and the shop
+
+A participant's dashboard (`/dashboard`) is a 3D city drawn with three.js: the buildings signed `facebook`, `amazon` and `HQ` open the public projects, the shop and their own work (`/hq`), and `YC` is locked until pitches exist. Phones, browsers without WebGL and people who ask for reduced motion get the same figures and links as a plain page, and never download the 3D code. The city is built from code in `src/components/lite/city/` from the layout in `src/lib/lite/city/layout.ts`; there are no model files.
+
+The dashboard shows one figure, the spendable balance, beside a turning coin; pending coins, the streak and today's multiplier are in HQ. Signed in, Lite has no navigation bar: the city fills the screen and is how you get around, and every page inside (projects, shop, HQ, review) has one "Back to the city" link instead (inside the shop's own bar in the shop, above the heading elsewhere). Clicking a building moves the view in on it, closes a cover in the building's colour with its name over the screen, and opens its page; coming back, the view pulls out of the building that was left. Until the 3D city has drawn, a still of it (`public/lite/city-poster.webp`) stands in its place, so it must be captured again if the city's layout or camera changes (see the change's `design.md`).
+
+The city's streets are alive (`openspec/changes/lite-city-chaos`). Cars and police patrols drive the road grid, and now and then a chase breaks out: a car becomes wanted, police pursue it, and it ends in a crash, an explosion, an arrest or a getaway. A long chase brings more police, vans and a roadblock, then a helicopter with a searchlight. It is silent, the view never moves, no building is ever touched, and clicking a passing car sets the police on it. The rules live in plain data in `src/lib/lite/city/chaos/` (unit-tested without a browser) and are drawn by `src/components/lite/city/Streets.tsx`. What keeps it cheap:
+
+- **The streets are a second canvas laid over the city's.** The city is expensive to draw (shadows, ambient occlusion, a post-processing pass) and goes on drawing only when something about it changes: a hover, the tour, the view moving. What moves is drawn over it in 7 to 10 draw calls a frame, with the buildings as invisible boxes that hide and shade the cars behind them. If you add something solid to the city, add its box to `occluderGeometry` in `Streets.tsx`, or cars will drive across it.
+
+- **Pacing** is constants at the top of `chaos/director.ts`: the first chase 8 to 15 seconds in, then 45 to 90 seconds of ordinary traffic between chases, a chase never longer than 40 seconds. `GUNFIRE` and `EXPLOSIONS` there turn the tracer fire and the explosions off.
+- **Sixty frames a second at most, smooth at any rate**, and none at all when nobody is there: the simulation steps thirty times a second and each frame draws the cars part-way between two steps. The streets stop drawing in a hidden tab, and after 60 seconds without a pointer move or key press they let a chase finish and then stand still until the next one (`REST_AFTER_MS`, `FRAME_MS` in `chaos/activity.ts`). They also hold still during the tour and while the view moves into a building.
+- **A slow machine loses effects before anything else**: if the streets' frames average over 45 ms the city's ambient-occlusion pass is dropped and the streets are drawn at lower resolution, and if that isn't enough the streets stand still for the rest of the visit (`SLOW_MS`). The buildings and the balance keep working either way.
+- **Nothing that moves casts a shadow**, so the streets' shadow map is drawn once, and every vehicle, particle and skid mark comes from a handful of instanced pools.
+
+A new participant gets two things on the dashboard:
+
+- **A tour** of the four places (HQ, facebook, amazon, YC), started on their first visit. While it runs the rest of the page is dimmed and can't be used; over the city a ring of light sits on the building each step is about. It can be skipped at any step (or with Escape) and replayed with "Take the tour again". Finishing or skipping it is stored on the participant (`lite_participants.tour_seen_at`), so it doesn't start by itself again on any device.
+- **A getting-started checklist**: connect Hackatime, create a project, log a 30-minute day, ship, spend coins. Nothing about it is stored except "Hide this list" (`checklist_dismissed_at`); each step is ticked from what the participant has actually done, and it goes away when all five are done.
+
+One cookie supports this: `ff_lite_city` (Lite host, path `/dashboard`, no personal data) records that this browser showed the city, so the next visit opens in the city's layout instead of flashing the plain page first. It is removed if the browser can no longer show the city.
+
+The shop (`/shop`) is where paid coins are spent. Pending coins can't be spent. An order is sent to the address the buyer holds at Hack Club Auth, read again at each checkout (docs/hackclub-auth.md, "Shop checkout").
+
+Running the shop, as an admin on the Lite host:
+
+1. **Add an item** at `/admin/shop`: a name, a price in coins, optionally a description, a picture and how many are left (blank means unlimited). It goes on sale straight away.
+2. **Edit an item** by opening it from that list. Orders already placed keep the price they were bought at.
+3. **Remove an item from sale** with its button in the list. It disappears from the shop; its orders stay. The same button puts it back.
+4. **Send orders** from `/admin/orders`, oldest first. Open an order to see the buyer and the address, post the item, then press "Mark fulfilled".
+5. **Refund** from the same page. The coins go back to the buyer at once and, where the item has a stock count, the unit goes back on the shelf. A fulfilled order can be refunded too: the page warns that the item has already been sent, so lower the item's stock by hand if it isn't coming back.
+
+Spending never touches the earnings ledger: a balance is the paid coins minus the orders that haven't been refunded.
 
 ## Data protection
 

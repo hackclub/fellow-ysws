@@ -9,6 +9,7 @@ const base: ApplicationView = {
   id: "a1",
   kind: "project",
   feeMode: "founder_pays",
+  aidBasis: null,
   status: "submitted",
   content: {
     hackatimeProject: "big-project",

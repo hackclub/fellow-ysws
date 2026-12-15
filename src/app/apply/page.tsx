@@ -7,12 +7,15 @@ import { screenshotUrl } from "@/lib/screenshots/store";
 import { env } from "@/lib/env";
 import { projectsStateFor } from "@/lib/hackatime-projects";
 import { getMyTeam } from "@/lib/teams/service";
+import { ensureNewcomerChecked } from "@/lib/unified/newcomers";
 
 export const metadata = { title: "Apply — Hack Club Fellows Fund™" };
 
 
 export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
   const user = await requireUser("/apply");
+  // Retries a newcomer lookup that failed at sign-in, before the form decides which aid path to show.
+  await ensureNewcomerChecked(user.id);
   const mine = await getMyTeam(user.id);
   // Partners on an active team can't apply on their own; their team's page is on /submissions.
   if (mine?.role === "partner") redirect("/submissions?partner=1");
@@ -43,7 +46,7 @@ export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
         {reapplying && (
           <p className="notice" role="status">
             welcome back.
-            {!state.aidAvailable && " financial aid can only be requested once, so apply with a hackatime project."}
+            {!state.aidAvailable && !state.autoAid && " financial aid can only be requested once, so apply with a hackatime project."}
           </p>
         )}
       </div>
@@ -52,6 +55,7 @@ export default async function ApplyPage({ searchParams }: PageProps<"/apply">) {
         screenshotUrl={screenshotUrl(screenshotKey)}
         hasScreenshot={!!screenshotKey}
         aidAvailable={state.aidAvailable}
+        autoAidAlone={state.newcomer}
         defaultAid={resubmitting && state.live?.kind === "aid"}
         team={mine?.team ?? null}
         appUrl={env().APP_URL.replace(/\/$/, "")}

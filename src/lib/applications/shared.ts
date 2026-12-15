@@ -49,11 +49,15 @@ export type PartnerProjectInput = Partial<Record<Exclude<keyof PartnerProjectCon
 
 export type PartnerProjectErrors = Partial<Record<keyof PartnerProjectInput | "form" | "screenshot", string>>;
 
+/**
+ * Automatic aid (a team with someone new to Hack Club) asks for no reason and only the video
+ * acknowledgement; self-reported aid has all of it. `applications.aid_basis` says which it was.
+ */
 export type AidContent = {
   videoUrl: string;
-  aidReason: string;
+  aidReason?: string;
   heardFrom: string;
-  acknowledgements: { newToHackClub: true; onceOnly: true; videoContents: true };
+  acknowledgements: { newToHackClub?: true; onceOnly?: true; videoContents: true };
 };
 
 export type ApplicationContent = ProjectContent | AidContent;
@@ -209,14 +213,24 @@ const aidSchema = z.object({
   ackVideoContents: mustAck("confirm what your video covers"),
 });
 
+/** The aid path for a team that gets aid automatically: no reason to give, nothing to promise about being new. */
+const autoAidSchema = z.object({
+  kind: z.literal("aid"),
+  videoUrl,
+  heardFrom: text("how you heard about us", LIMITS.heardFrom),
+  ackVideoContents: mustAck("confirm what your video covers"),
+});
+
 export type ValidApplication =
   | { kind: "project"; content: ProjectContent }
   | { kind: "aid"; content: AidContent };
 
 export function validateApplication(
   input: ApplicationInput,
+  /** `autoAid`: the team gets aid automatically, so the aid path asks for less. No effect on the project path. */
+  { autoAid = false }: { autoAid?: boolean } = {},
 ): { ok: true; value: ValidApplication } | { ok: false; errors: FieldErrors } {
-  const schema = input.kind === "aid" ? aidSchema : projectSchema;
+  const schema = input.kind === "aid" ? (autoAid ? autoAidSchema : aidSchema) : projectSchema;
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     const errors: FieldErrors = {};
@@ -231,13 +245,19 @@ export function validateApplication(
     const { kind, ...content } = d;
     return { ok: true, value: { kind, content } };
   }
+  if (autoAid) {
+    return {
+      ok: true,
+      value: { kind: "aid", content: { videoUrl: d.videoUrl, heardFrom: d.heardFrom, acknowledgements: { videoContents: true } } },
+    };
+  }
   return {
     ok: true,
     value: {
       kind: "aid",
       content: {
         videoUrl: d.videoUrl,
-        aidReason: d.aidReason,
+        aidReason: (d as z.infer<typeof aidSchema>).aidReason,
         heardFrom: d.heardFrom,
         acknowledgements: { newToHackClub: true, onceOnly: true, videoContents: true },
       },
@@ -260,7 +280,7 @@ export function validatePartnerProject(
 }
 
 /** Plain-word list of what's still missing, for the disabled submit button. */
-export function missingItems(input: ApplicationInput): string[] {
+export function missingItems(input: ApplicationInput, { autoAid = false }: { autoAid?: boolean } = {}): string[] {
   const blank = (v?: string) => !v || v.trim() === "";
   const out: string[] = [];
   if (input.kind === "project") {
@@ -270,12 +290,13 @@ export function missingItems(input: ApplicationInput): string[] {
     if (blank(input.description)) out.push("a description");
   }
   if (blank(input.videoUrl)) out.push("your video link");
-  if (input.kind === "aid") {
+  if (input.kind === "aid" && !autoAid) {
     if (blank(input.aidReason)) out.push("why you're asking for aid");
   }
   if (blank(input.heardFrom)) out.push("how you heard about us");
   if (input.kind === "aid") {
-    const acks = [input.ackNewToHackClub, input.ackOnceOnly, input.ackVideoContents].filter((a) => !a).length;
+    const asked = autoAid ? [input.ackVideoContents] : [input.ackNewToHackClub, input.ackOnceOnly, input.ackVideoContents];
+    const acks = asked.filter((a) => !a).length;
     if (acks) out.push(acks === 1 ? "one acknowledgement" : `${acks} acknowledgements`);
   }
   return out;

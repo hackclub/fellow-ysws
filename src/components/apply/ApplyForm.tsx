@@ -31,6 +31,7 @@ const EMPTY: Values = {
 export function ApplyForm({
   projects,
   aidAvailable,
+  autoAidAlone = false,
   defaultAid = false,
   team: initialTeam = null,
   appUrl = "",
@@ -38,7 +39,10 @@ export function ApplyForm({
   hasScreenshot = false,
 }: {
   projects: ProjectsState;
+  /** The founder may still ask for aid themselves (their one request). */
   aidAvailable: boolean;
+  /** The founder is new to Hack Club, so they get aid automatically even with no team. */
+  autoAidAlone?: boolean;
   defaultAid?: boolean;
   team?: TeamView | null;
   appUrl?: string;
@@ -53,7 +57,13 @@ export function ApplyForm({
     setSeenState(state);
     if (state?.team !== undefined) setTeam(state.team);
   }
-  const [aid, setAid] = useState(defaultAid && aidAvailable);
+  // Someone on the team is new to Hack Club: aid needs no reason and isn't the founder's one request.
+  // The server decides this again at submit; here it only picks which fields to show.
+  const autoAid = team ? team.autoAid : autoAidAlone;
+  const canAid = aidAvailable || autoAid;
+  const [aidChosen, setAid] = useState((defaultAid && aidAvailable) || autoAid);
+  // If the team stops qualifying and the founder has no request left, the aid path closes.
+  const aid = aidChosen && canAid;
   const [v, setV] = useState<Values>(EMPTY);
   const [screenshot, setScreenshot] = useState<File | null>(null);
   const screenshotError = screenshotSelectionError(screenshot);
@@ -80,7 +90,7 @@ export function ApplyForm({
   const errors = state?.errors ?? {};
   const kind = aid ? "aid" : "project";
   const missing = [
-    ...missingItems({ kind, ...v }),
+    ...missingItems({ kind, ...v }, { autoAid }),
     ...(!aid && !hasScreenshot && !screenshot ? ["a screenshot of your project"] : []),
     ...(aid ? [] : waitingPartners.map((m) => `${m.name}'s project`)),
   ];
@@ -123,7 +133,7 @@ export function ApplyForm({
         <Checkbox
           name="requestAid"
           checked={aid}
-          disabled={!aidAvailable}
+          disabled={!canAid}
           onChange={(e) => {
             touch();
             setAid(e.target.checked);
@@ -131,17 +141,19 @@ export function ApplyForm({
           }}
         >
           <strong className="caps" style={{ fontWeight: 400 }}>
-            Request financial aid
+            {autoAid ? "Use financial aid" : "Request financial aid"}
           </strong>
           <span className="muted">
             {" "}
             — apply without a hackatime project.
           </span>
         </Checkbox>
-        <p className="small muted" id="aid-explainer">
-          {aidAvailable
-            ? "aid is for people entirely new to hack club with a crazy idea, not for anyone who just doesn't want to pay. you can only ask for aid once."
-            : "you've already used your one financial aid request, so apply with a project instead."}
+        <p className="small muted" id="aid-explainer" data-testid="aid-explainer">
+          {autoAid
+            ? `${teamSize > 1 ? "someone on your team is new to hack club, so the fee is waived for the whole team" : "you're new to hack club, so the fee is waived"}. no need to tell us why. untick this to pay with a project instead.`
+            : aidAvailable
+              ? "aid is for people entirely new to hack club with a crazy idea, not for anyone who just doesn't want to pay. you can only ask for aid once."
+              : "you've already used your one financial aid request, so apply with a project instead."}
         </p>
       </section>
 
@@ -297,14 +309,16 @@ export function ApplyForm({
 
           <section className="step" aria-labelledby="aid-2">
             <h2 className="step-title" id="aid-2">
-              2. Tell us why you need aid.
+              {autoAid ? "2. Tell us how you found us." : "2. Tell us why you need aid."}
             </h2>
-            <TextArea
-              label="Why are you asking for financial aid?"
-              placeholder="where you're starting from, and why this idea can't wait"
-              rows={5}
-              {...text("aidReason")}
-            />
+            {!autoAid && (
+              <TextArea
+                label="Why are you asking for financial aid?"
+                placeholder="where you're starting from, and why this idea can't wait"
+                rows={5}
+                {...text("aidReason")}
+              />
+            )}
             <Field label="How'd you hear about us?" placeholder="slack, a friend, a poster…" {...text("heardFrom")} />
           </section>
 
@@ -314,13 +328,17 @@ export function ApplyForm({
             <h2 className="step-title" id="aid-4">
               4. The fine print.
             </h2>
-            <Checkbox {...ack("ackNewToHackClub")}>
-              i&apos;m entirely new to hack club with a crazy idea. aid isn&apos;t for people who just don&apos;t want to
-              pay.
-            </Checkbox>
-            <Checkbox {...ack("ackOnceOnly")}>
-              i understand i can only ask for financial aid once, even if i delete this application.
-            </Checkbox>
+            {!autoAid && (
+              <>
+                <Checkbox {...ack("ackNewToHackClub")}>
+                  i&apos;m entirely new to hack club with a crazy idea. aid isn&apos;t for people who just don&apos;t want
+                  to pay.
+                </Checkbox>
+                <Checkbox {...ack("ackOnceOnly")}>
+                  i understand i can only ask for financial aid once, even if i delete this application.
+                </Checkbox>
+              </>
+            )}
             <Checkbox {...ack("ackVideoContents")}>
               my video is about 1 minute and shows the team behind the idea and, at a high level, what the startup is about.
             </Checkbox>

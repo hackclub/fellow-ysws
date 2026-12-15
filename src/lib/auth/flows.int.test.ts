@@ -1,9 +1,10 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db";
 import { funnelEvents, sessions, slackDms, users } from "@/db/schema";
 import { jar } from "../../../test/cookie-jar";
 import { resetDb } from "../../../test/db";
 import { fake, installFakeProviders } from "../../../test/fake-providers";
+import { disableUnified, enableUnified } from "../../../test/unified";
 
 vi.mock("next/headers", async () => (await import("../../../test/cookie-jar")).nextHeadersMock());
 
@@ -26,6 +27,63 @@ beforeEach(async () => {
   installFakeProviders();
 });
 afterAll(closeDb);
+
+describe("newcomer check at sign-in", () => {
+  beforeEach(() => enableUnified());
+  afterEach(disableUnified);
+
+  const result = async () => {
+    const [u] = await db().select({ newcomer: users.newcomer, at: users.newcomerCheckedAt }).from(users);
+    return u;
+  };
+
+  it("stores someone with no record in the unified database as new", async () => {
+    await signIn({ sub: "ident!fresh", email: "Fresh@Example.com" });
+    expect((await result()).newcomer).toBe(true);
+    expect(fake.unifiedCalls.map((c) => c.formula)).toEqual(["LOWER(TRIM({Email})) = 'fresh@example.com'"]);
+  });
+
+  it("stores someone with a record as not new", async () => {
+    fake.unifiedEmails.add("old@example.com");
+    await signIn({ sub: "ident!old", email: "old@example.com" });
+    expect((await result()).newcomer).toBe(false);
+  });
+
+  it("doesn't look anyone up twice", async () => {
+    await signIn({ sub: "ident!fresh", email: "fresh@example.com" });
+    const first = await result();
+    fake.unifiedEmails.add("fresh@example.com");
+    jar.clear();
+    await signIn({ sub: "ident!fresh", email: "fresh@example.com" });
+    expect(fake.unifiedCalls).toHaveLength(1);
+    expect(await result()).toEqual(first);
+  });
+
+  it("still signs in when the unified database is down, stores nothing, and retries on the next sign-in", async () => {
+    fake.unifiedFailStatus = 500;
+    expect(await signIn({ sub: "ident!fresh", email: "fresh@example.com" }, "/apply")).toBe("/apply");
+    expect((await getCurrentUser())?.hcId).toBe("ident!fresh");
+    expect(await result()).toEqual({ newcomer: null, at: null });
+
+    fake.unifiedFailStatus = null;
+    jar.clear();
+    await signIn({ sub: "ident!fresh", email: "fresh@example.com" });
+    expect((await result()).newcomer).toBe(true);
+  });
+
+  it("signs in someone with no email without a lookup", async () => {
+    expect(await signIn({ sub: "ident!noemail" }, "/apply")).toBe("/apply");
+    expect(await result()).toEqual({ newcomer: null, at: null });
+    expect(fake.unifiedCalls).toEqual([]);
+  });
+
+  it("makes no lookup when the unified database isn't configured", async () => {
+    disableUnified();
+    await signIn({ sub: "ident!fresh", email: "fresh@example.com" });
+    expect(await result()).toEqual({ newcomer: null, at: null });
+    expect(fake.unifiedCalls).toEqual([]);
+  });
+});
 
 describe("Hack Club sign-in", () => {
   it("creates an account on first sign-in and returns to the requested page", async () => {

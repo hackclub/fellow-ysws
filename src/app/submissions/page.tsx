@@ -17,11 +17,13 @@ import { portalProgram } from "@/lib/program/team";
 import { portalShips } from "@/lib/prototypes/service";
 import { markShipMessageSeen } from "@/lib/outreach/seen";
 import { db } from "@/db";
+import { ensureNewcomerChecked } from "@/lib/unified/newcomers";
 
 export const metadata = { title: "Applicant portal — Hack Club Fellows Fund™" };
 
 export default async function SubmissionsPage({ searchParams }: PageProps<"/submissions">) {
   const user = await requireUser("/submissions");
+  await ensureNewcomerChecked(user.id);
   const { app, partner } = await getPortalState(user);
   const q = await searchParams;
   const [members, seen, partnerProject, frozen, banned, program, shipTeam] = await Promise.all([

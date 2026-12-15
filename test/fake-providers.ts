@@ -1,7 +1,8 @@
 // Fake Hack Club Auth + Hackatime, served through a stubbed global fetch.
 import { vi } from "vitest";
 
-export type FakeIdentity = { sub: string; name?: string; email?: string; slack_id?: string };
+/** `address` is the OIDC claim as Hack Club Auth sends it; leave it out for someone with no address on file. */
+export type FakeIdentity = { sub: string; name?: string; email?: string; slack_id?: string; address?: Record<string, string> };
 
 export const fake = {
   identities: new Map<string, FakeIdentity>(), // code -> identity
@@ -9,11 +10,23 @@ export const fake = {
   projects: new Map<string, { name: string; total_seconds: number }[]>(), // sub -> projects
   hackatimeIds: new Map<string, number | null>(), // sub -> Hackatime id (null: /me fails); default 4242
   hackatimeDown: false,
+  /** `${sub}|${project}` -> coding spans as [start, end] instants, for Fellows Lite's per-day read. */
+  spans: new Map<string, [Date, Date][]>(),
   youtubeDown: false,
   /** Records created in the fake Airtable table, in order. */
   airtable: [] as { id: string; fields: Record<string, unknown> }[],
   /** Set to make the next Airtable create fail with this status. */
   airtableFailStatus: null as number | null,
+  /** The fake unified table: lowercase emails that have a record. Everyone else is new. */
+  unifiedEmails: new Set<string>(),
+  /** Set to make every unified lookup fail with this status until cleared. */
+  unifiedFailStatus: null as number | null,
+  /** Set to make every unified lookup throw, as if the network were down. */
+  unifiedDown: false,
+  /** Set to make every unified lookup answer 200 with a body that has no `records`. */
+  unifiedMalformed: false,
+  /** Every request made to the unified table. */
+  unifiedCalls: [] as { method: string; formula: string | null; fields: string[]; maxRecords: string | null }[],
   /** Fake Slack: the token owner, opened conversations and posted messages. */
   slack: {
     ownerId: "UADMIN",
@@ -56,8 +69,14 @@ export const fake = {
     this.projects.clear();
     this.hackatimeIds.clear();
     this.hackatimeDown = false;
+    this.spans.clear();
     this.airtable = [];
     this.airtableFailStatus = null;
+    this.unifiedEmails.clear();
+    this.unifiedFailStatus = null;
+    this.unifiedDown = false;
+    this.unifiedMalformed = false;
+    this.unifiedCalls = [];
   },
   /** Simulates the user approving at the provider; returns the code the provider would send back. */
   approve(identity: FakeIdentity) {
@@ -94,11 +113,43 @@ async function handle(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     if (!who) return json({ error: "Unauthorized" }, 401);
     return json({ projects: fake.projects.get(who.sub) ?? [] });
   }
+  if (url.pathname === "/api/v1/users/my/heartbeats/spans") {
+    if (fake.hackatimeDown) return json({ error: "down" }, 503);
+    const who = fake.tokens.get(auth);
+    if (!who) return json({ error: "Unauthorized" }, 401);
+    const from = new Date(url.searchParams.get("start_date") ?? 0).getTime();
+    const to = new Date(url.searchParams.get("end_date") ?? Date.now()).getTime();
+    // Like Hackatime: only heartbeats inside the range make spans, so spans are clipped to it.
+    const spans = (fake.spans.get(`${who.sub}|${url.searchParams.get("project")}`) ?? [])
+      .map(([a, b]) => [Math.max(a.getTime(), from), Math.min(b.getTime(), to)])
+      .filter(([a, b]) => b > a)
+      .map(([a, b]) => ({ start_time: a / 1000, end_time: b / 1000, duration: Math.round((b - a) / 1000) }));
+    return json({ spans });
+  }
   if (url.pathname === "/api/v1/authenticated/me") {
     const who = fake.tokens.get(auth);
     if (!who) return json({ error: "Unauthorized" }, 401);
     const id = fake.hackatimeIds.has(who.sub) ? fake.hackatimeIds.get(who.sub) : 4242;
     return id === null ? json({ error: "boom" }, 500) : json({ id, emails: [], slack_id: who.slack_id ?? null });
+  }
+  if (url.host === "airtable.test" && url.pathname === "/v0/appUNIFIED/tblUNIFIED") {
+    const formula = url.searchParams.get("filterByFormula");
+    fake.unifiedCalls.push({
+      method: req.method,
+      formula,
+      fields: url.searchParams.getAll("fields[]"),
+      maxRecords: url.searchParams.get("maxRecords"),
+    });
+    if (fake.unifiedDown) throw new TypeError("network down");
+    if (auth !== "pat-unified") return json({ error: { type: "AUTHENTICATION_REQUIRED" } }, 401);
+    if (req.method !== "GET") return json({ error: { type: "INVALID_PERMISSIONS" } }, 403);
+    if (fake.unifiedFailStatus) return json({ error: { type: "ERROR" } }, fake.unifiedFailStatus);
+    if (fake.unifiedMalformed) return json({ ok: true });
+    // Like Airtable: a string literal in single quotes, with \' and \\ escaped.
+    const m = /^LOWER\(TRIM\(\{([^{}]+)\}\)\) = '((?:[^'\\]|\\.)*)'$/.exec(formula ?? "");
+    if (!m) return json({ error: { type: "INVALID_FILTER_BY_FORMULA" } }, 422);
+    const email = m[2].replace(/\\(.)/g, "$1");
+    return json({ records: fake.unifiedEmails.has(email) ? [{ id: "recUNIFIED0000001", fields: { [m[1]]: email } }] : [] });
   }
   if (url.host === "airtable.test" && req.method === "POST" && /^\/v0\/[^/]+\/[^/]+$/.test(url.pathname)) {
     if (auth !== "pat-test") return json({ error: { type: "AUTHENTICATION_REQUIRED" } }, 401);

@@ -53,6 +53,8 @@ async function acceptedTeam(browser: Browser, tag: string) {
   await founder.goto("/submissions");
   await founder.getByRole("link", { name: "View your decision" }).click();
   await expect(founder.getByTestId("decision-letter")).toHaveAttribute("data-outcome", "admitted");
+  // Opening the letter sets a cookie a moment after it appears; the program section needs it.
+  await expect.poll(async () => (await founder.context().cookies()).some((c) => c.name === "ff_decision_seen")).toBe(true);
   await founder.goto("/submissions");
   return { founder, partner, admin, applicationId, founderSub, partnerSub };
 }

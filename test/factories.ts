@@ -77,6 +77,7 @@ export async function makeProgram(
       id,
       userId: people[0].id,
       kind,
+      aidBasis: kind === "aid" ? "self_reported" : null,
       status,
       contentEnc: "x",
       hackatimeSecondsSnapshot: kind === "project" ? 7200 * (partners + 1) : null,

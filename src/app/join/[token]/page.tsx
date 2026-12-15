@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth/guards";
 import { getCurrentUser } from "@/lib/auth/session";
 import { JoinRefused } from "@/components/join/JoinRefused";
 import { inspectInvite } from "@/lib/teams/service";
+import { ensureNewcomerChecked } from "@/lib/unified/newcomers";
 import { joinAction } from "./actions";
 
 export const metadata = { title: "Join a team — Hack Club Fellows Fund™" };
@@ -15,6 +16,8 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
 
   // Check the link before asking anyone to sign in, so a dead link says so right away.
   const viewer = await getCurrentUser();
+  // A partner who is new to Hack Club gets their whole team financial aid, so make sure we know.
+  if (viewer) await ensureNewcomerChecked(viewer.id);
   // A refused join comes back here, and re-checking shows why (e.g. someone took the last spot).
   const check = await inspectInvite(token, viewer?.id ?? null);
   if (check.ok && !viewer) {

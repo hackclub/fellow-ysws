@@ -28,6 +28,7 @@ const teamOf = (people: number): TeamView => ({
   partnerSpotsLeft: 4 - people,
   feeMode: "founder_pays",
   readyPartnerIds: [],
+  autoAid: false,
   inviteToken: "TOKEN",
 });
 
@@ -161,5 +162,75 @@ describe("ApplyForm — everyone pays for themselves", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /request financial aid/i }));
     expect(screen.getByTestId("still-missing")).not.toHaveTextContent("project");
     expect(screen.queryByRole("radio", { name: /pays for themselves/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("ApplyForm — automatic financial aid", () => {
+  const newTeam = (people: number): TeamView => ({ ...teamOf(people), autoAid: true });
+
+  it("starts on a shorter aid path for a founder who is new, with nothing about why", async () => {
+    render(<ApplyForm projects={projects} aidAvailable autoAidAlone />);
+    expect(screen.getByRole("checkbox", { name: /Use financial aid/ })).toBeChecked();
+    expect(screen.getByTestId("aid-explainer")).toHaveTextContent("you're new to hack club, so the fee is waived. no need to tell us why.");
+    expect(screen.queryByLabelText("Why are you asking for financial aid?")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /entirely new to hack club/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /only ask for financial aid once/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "2. Tell us how you found us." })).toBeInTheDocument();
+    expect(screen.getByTestId("still-missing")).toHaveTextContent(
+      "still missing: your video link, how you heard about us, one acknowledgement.",
+    );
+
+    await userEvent.type(screen.getByLabelText("YouTube link"), "https://youtu.be/dQw4w9WgXcQ");
+    await userEvent.type(screen.getByLabelText("How'd you hear about us?"), "slack");
+    await userEvent.click(screen.getByRole("checkbox", { name: /my video is about 1 minute/ }));
+    expect(screen.getByRole("button", { name: "Submit application" })).toBeEnabled();
+    expect(screen.queryByTestId("still-missing")).not.toBeInTheDocument();
+  });
+
+  it("covers the whole team when someone on it is new", () => {
+    render(<ApplyForm projects={projects} aidAvailable team={newTeam(3)} />);
+    expect(screen.getByRole("checkbox", { name: /Use financial aid/ })).toBeChecked();
+    expect(screen.getByTestId("aid-explainer")).toHaveTextContent(
+      "someone on your team is new to hack club, so the fee is waived for the whole team.",
+    );
+    expect(screen.queryByLabelText("Why are you asking for financial aid?")).not.toBeInTheDocument();
+  });
+
+  it("goes by the team, not the founder, once there is a team", () => {
+    render(<ApplyForm projects={projects} aidAvailable autoAidAlone team={teamOf(2)} />);
+    expect(screen.getByRole("checkbox", { name: /Request financial aid/ })).not.toBeChecked();
+  });
+
+  it("is open to a founder who already used their one aid request", () => {
+    render(<ApplyForm projects={projects} aidAvailable={false} autoAidAlone />);
+    expect(screen.getByRole("checkbox", { name: /Use financial aid/ })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: /Use financial aid/ })).toBeChecked();
+    expect(screen.queryByText(/already used your one financial aid request/)).not.toBeInTheDocument();
+  });
+
+  it("shows the project path after unticking", async () => {
+    render(<ApplyForm projects={projects} aidAvailable autoAidAlone />);
+    await userEvent.click(screen.getByRole("checkbox", { name: /Use financial aid/ }));
+    expect(screen.getByLabelText("Code URL")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pay 2 hours & submit" })).toBeInTheDocument();
+  });
+
+  it("asks for the reason again when the team stops qualifying", async () => {
+    teamActions.refreshTeamAction.mockResolvedValue({ team: teamOf(1) });
+    render(<ApplyForm projects={projects} aidAvailable team={newTeam(2)} />);
+    expect(screen.queryByLabelText("Why are you asking for financial aid?")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check who joined" }));
+    expect(await screen.findByLabelText("Why are you asking for financial aid?")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Request financial aid/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /entirely new to hack club/ })).toBeInTheDocument();
+  });
+
+  it("closes the aid path when the team stops qualifying and the founder has no request left", async () => {
+    teamActions.refreshTeamAction.mockResolvedValue({ team: teamOf(1) });
+    render(<ApplyForm projects={projects} aidAvailable={false} team={newTeam(2)} />);
+    await userEvent.click(screen.getByRole("button", { name: "Check who joined" }));
+    expect(await screen.findByLabelText("Code URL")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Request financial aid/ })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /Request financial aid/ })).not.toBeChecked();
   });
 });

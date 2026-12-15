@@ -42,6 +42,14 @@ describe("Accordion", () => {
     expect(screen.getByText("A ten week program.")).toBeVisible();
   });
 
+  it("can start with its first entry open and the rest collapsed", () => {
+    render(<Accordion entries={entries} firstOpen />);
+    expect(screen.getByRole("button", { name: /What is Fellows Fund/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("A ten week program.")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Why does it cost/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("Because time.")).not.toBeVisible();
+  });
+
   it("toggles with Enter and Space", async () => {
     render(<Accordion entries={entries} />);
     const trigger = screen.getByRole("button", { name: /Why does it cost/ });

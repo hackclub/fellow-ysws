@@ -7,15 +7,11 @@ The public face of Hack Club Fellows Fund™: a landing page that explains the p
 ## ADDED Requirements
 
 ### Requirement: Landing page content
-The public landing page SHALL show a strip of fellow photos, the headline "We back teenage hackers like you.", a "Why Fellows?" list, an "Apply to Fellows Fund™" call to action, a three-step "How it works" section, and a FAQ.
+The site root SHALL be a public landing page that explains the program and leads to the application. What the page shows is defined by the `landing-pages` capability.
 
 #### Scenario: Visitor opens the landing page
 - **WHEN** any visitor, signed in or not, opens the site root
-- **THEN** all landing sections are shown, and the call to action leads to the apply page
-
-#### Scenario: How it works steps
-- **WHEN** the visitor views "How it works"
-- **THEN** three steps are shown in order: applying (a 1-minute pitch or project plus 2 hours™), weeks 1–9 building online with the cohort, and week 10 in San Francisco pitching investors
+- **THEN** the landing page is shown, and its call to action leads to the apply page
 
 ### Requirement: FAQ accordion
 Each FAQ entry SHALL be collapsed by default and SHALL expand and collapse when activated by mouse or keyboard.
@@ -29,11 +25,11 @@ Each FAQ entry SHALL be collapsed by default and SHALL expand and collapse when 
 - **THEN** the entry toggles and its expanded state is announced to assistive technology
 
 ### Requirement: Site navigation
-Every page SHALL show the site name "Hack Club Fellows Fund™" linking to the landing page, and nav links for APPLY, SUBMISSIONS (the applicant status page) and FAQ. The REVIEW link SHALL appear only for admins.
+Every page SHALL show the site name "Hack Club Fellows Fund™" linking to the landing page, and a header navigation whose links are defined by the `landing-pages` capability. The REVIEW link SHALL appear only for admins.
 
 #### Scenario: Non-admin navigation
 - **WHEN** a visitor or non-admin applicant views any page
-- **THEN** the nav shows APPLY, SUBMISSIONS and FAQ, and no REVIEW link
+- **THEN** the nav shows no REVIEW link
 
 #### Scenario: Admin navigation
 - **WHEN** an allowlisted admin views any page
