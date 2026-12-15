@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { requireLite } from "@/lib/lite/config";
 import { publicProjects } from "@/lib/lite/public";
 
@@ -9,6 +10,9 @@ const excerpt = (text: string) => (text.length > 140 ? `${text.slice(0, 137).tri
 /** Every public Fellows Lite project, most recently approved first. Open to anyone, signed in or not. */
 export default async function LiteProjects() {
   requireLite();
+  // The list changes as ships are approved, so it is read on every request. Without this the build
+  // tries to draw the page ahead of time and waits on a database it can't reach.
+  await connection();
   const projects = await publicProjects();
   return (
     <main className="container page">
