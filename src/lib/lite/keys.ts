@@ -26,3 +26,4 @@ export const shipBinding = (column: "content_enc" | "message_enc" | "justificati
   rowId: id,
 });
 export const reviewBinding = (column: "message_enc" | "justification_enc", id: string) => ({ table: "lite_ship_reviews", column, rowId: id });
+export const orderBinding = (id: string) => ({ table: "lite_shop_orders", column: "address_enc", rowId: id });

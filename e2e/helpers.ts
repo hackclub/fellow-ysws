@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { Pool } from "pg";
 import { E2E_DB } from "./global-setup";
 
@@ -85,4 +85,20 @@ export async function signOut(page: Page) {
   await page.goto("/submissions");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/$/);
+}
+
+/**
+ * Closes the windows a test opened for itself with `browser.newContext()`. Left open they keep
+ * drawing (the Lite coin never stops turning), and in a headless browser that slows every later test.
+ */
+export async function closeExtraWindows({ browser, context }: { browser: Browser; context: BrowserContext }) {
+  await Promise.all(browser.contexts().filter((c) => c !== context).map((c) => c.close()));
+}
+
+/** Skips the Lite dashboard tour, which otherwise dims the page and takes every click. Retries until the page is live. */
+export async function skipTour(page: Page) {
+  await expect(async () => {
+    await page.getByRole("button", { name: "Skip the tour" }).click({ timeout: 1000 });
+    await expect(page.getByTestId("lite-tour")).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
 }

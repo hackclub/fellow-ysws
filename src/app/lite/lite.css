@@ -45,116 +45,1006 @@
   display: block;
 }
 
-/* Home page */
-.lite .lite-signups {
-  font-size: var(--text-md);
+/* ---------- dashboard: the plain view (phones, no WebGL, reduced motion) and the city overlay ---------- */
+.lite .dash-main {
+  display: block;
 }
-/* "Join (faces)(100k+) likeminded teens": a rounded pill with overlapping round photos. */
-.lite .lite-pill {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 8px 18px;
-  /* Still reads as a pill when a narrow screen wraps it onto two lines. */
-  border-radius: 30px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  color: inherit;
-  text-decoration: none;
-  font-size: var(--text-md);
-}
-.lite .lite-pill:hover {
-  border-color: var(--line-strong);
-}
-.lite .lite-faces {
-  display: inline-flex;
-  align-items: center;
-}
-.lite .lite-faces > * {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 2px solid var(--bg);
-  box-sizing: border-box;
-}
-.lite .lite-faces > * + * {
-  margin-left: -10px;
-}
-.lite .lite-faces img {
-  object-fit: cover;
-  background: var(--line);
-}
-.lite .lite-faces-count {
+.lite .dash {
+  position: relative;
+  max-width: var(--w-page);
+  margin: 0 auto;
+  padding: 32px var(--gutter) 48px;
   display: grid;
-  place-items: center;
-  background: var(--line);
-  color: var(--ink);
-  width: auto;
-  min-width: 36px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font-size: var(--text-xs);
+  gap: 24px;
 }
-.lite .lite-actions {
+.lite .dash-title {
+  margin: 0;
+}
+.lite .dash-hud {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lite .dash-balance {
+  margin: 0;
+}
+.lite .dash-balance-value {
+  font-size: 2.2rem;
+  line-height: 1;
+}
+.lite .dash-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.lite .dash-link {
+  display: grid;
+  gap: 2px;
+  padding: 16px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--ink);
+  text-decoration: none;
+}
+.lite a.dash-link:hover,
+.lite a.dash-link:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.lite .dash-link.touring {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.lite .dash-link-sign {
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+.lite .dash-link-label {
+  text-transform: uppercase;
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  color: var(--accent-ink);
+}
+.lite .dash-link-blurb {
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+.lite .dash-link.locked {
+  background: var(--panel);
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+.lite .dash-link.locked .dash-link-label {
+  color: var(--ink-muted);
+}
+.lite .dash-foot {
   display: flex;
   gap: 20px;
   align-items: center;
   flex-wrap: wrap;
 }
-.lite .lite-about {
-  padding: 24px;
-  font-size: var(--text-md);
-  max-width: 760px;
+.lite .dash-foot form {
+  margin: 0;
 }
-/* The flow: two steps, a split into two paths, then the paths meet again. */
-.lite .lite-flow {
-  display: grid;
-  gap: 28px;
-  justify-items: center;
-}
-.lite .lite-flow-col {
-  list-style: none;
+.lite .dash-foot button {
+  font: inherit;
+  background: none;
+  border: 0;
   padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 28px;
-  width: min(100%, 420px);
+  cursor: pointer;
 }
-.lite .lite-flow-split {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 420px));
-  gap: 28px 40px;
-  width: 100%;
-  justify-content: center;
-  align-items: start;
-  border-block: 1px dashed var(--line);
-  padding-block: 28px;
+.lite .dash-foot button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
-.lite .lite-flow-split .lite-flow-col {
-  width: 100%;
-}
-.lite .lite-flow-label {
-  text-transform: uppercase;
-  font-size: 1.1rem;
-  margin: 0;
-}
-.lite .lite-step {
-  position: relative;
-  height: 100%;
-}
-/* A down arrow between one step and the next in the same column. */
-.lite .lite-flow-col > li + li .lite-step::before {
-  content: "↓";
+/* Laid out but unseen until its first frame is drawn: a canvas with no size never starts. */
+.lite .dash-city {
   position: absolute;
-  top: -26px;
-  left: 50%;
-  transform: translateX(-50%);
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The tour. It dims the whole page and can't be clicked past: only its own words, and the place
+   it is on, stay lit. On the plain view it sits in the page flow, right above the links. */
+.lite .tour-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgba(10, 13, 18, 0.7);
+  animation: tour-dim-in 260ms ease both;
+}
+@keyframes tour-dim-in {
+  from {
+    opacity: 0;
+  }
+}
+.lite .dash:has(.tour) .checklist {
+  display: none;
+}
+.lite .dash:has(.tour) .dash-link.touring {
+  position: relative;
+  z-index: 21;
+}
+.lite .tour {
+  position: relative;
+  z-index: 21;
+  display: grid;
+  gap: 8px;
+  padding: 18px 20px;
+  background: #161b21;
+  color: #f6f3ec;
+  border-radius: 4px;
+  max-width: 520px;
+}
+.lite .tour:focus {
+  outline: none;
+}
+.lite .tour:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lite .tour-count {
+  margin: 0;
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(246, 243, 236, 0.66);
+}
+.lite .tour-place {
+  margin: 0;
+  font-size: 1.7rem;
+  line-height: 1.1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: inherit;
+}
+.lite .tour-label {
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #f5b62a;
+}
+.lite .tour-text {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+.lite .tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.lite .tour-button {
+  font: inherit;
+  font-size: 1rem;
+  padding: 7px 16px;
+  border: 1px solid #f6f3ec;
+  border-radius: 999px;
+  background: #f6f3ec;
+  color: #161b21;
+  text-decoration: none;
+  cursor: pointer;
+}
+.lite .tour-button.quiet {
+  background: none;
+  color: #f6f3ec;
+  border-color: rgba(246, 243, 236, 0.4);
+}
+.lite .tour-button:hover {
+  border-color: #f5b62a;
+}
+.lite .tour-button:focus-visible {
+  outline: 2px solid #f5b62a;
+  outline-offset: 2px;
+}
+
+/* The getting-started checklist. */
+.lite .checklist {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  max-width: 420px;
+}
+.lite .checklist-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.lite .checklist-title {
+  margin: 0;
+  font-size: 1.2rem;
+}
+.lite .checklist-count {
+  margin: 0;
+  font-size: var(--text-sm);
   color: var(--ink-muted);
+}
+.lite .checklist-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.lite .checklist-step {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.lite .checklist-box {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  border: 1px solid currentColor;
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
   line-height: 1;
 }
-@media (max-width: 680px) {
-  .lite .lite-flow-split {
-    grid-template-columns: 1fr;
+.lite .checklist-step.done .checklist-box {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+.lite .checklist-step.done .checklist-label {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+.lite .checklist-label {
+  color: inherit;
+}
+.lite .checklist-hint {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+.lite .checklist-dismiss {
+  font: inherit;
+  font-size: var(--text-sm);
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink-muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------- signed in: no navigation bar, just the way back to the city ---------- */
+/* One quiet link in the page's own column, sitting in the space above its heading. */
+.lite .app-bar {
+  position: relative;
+  z-index: 1;
+  padding-top: 24px;
+  margin-bottom: -24px;
+}
+.lite .app-back {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+.lite .app-back:hover,
+.lite .app-back:focus-visible {
+  color: var(--ink);
+  border-bottom-color: currentColor;
+  outline: none;
+}
+
+/* The tour's ring of light follows the building it is on; registered so it can glide between steps. */
+@property --spot-x {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --spot-y {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --spot-r {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+/* The city's layout: used while the city loads and once it is drawn. The same parts float over it. */
+.lite .dash:not([data-city="off"]) {
+  max-width: none;
+  padding: 0;
+  display: block;
+  /* Never wider than 2.2:1 nor narrower than 1.25:1, so the four buildings always fit. */
+  height: clamp(max(540px, 45vw), 100vh, 80vw);
+  overflow: hidden;
+  background: #545a61;
+  /* The still picture is sized from the frame's own width and height. */
+  container-type: size;
+  transition:
+    --spot-x 480ms cubic-bezier(0.6, 0, 0.3, 1),
+    --spot-y 480ms cubic-bezier(0.6, 0, 0.3, 1),
+    --spot-r 480ms cubic-bezier(0.6, 0, 0.3, 1);
+}
+/* The city runs to the very top of the window: the site's top bar (a border on the body) is dropped. */
+body:has(.lite .dash:not([data-city="off"])) {
+  border-top: 0;
+}
+.lite .dash[data-city="on"] .dash-city {
+  visibility: visible;
+  pointer-events: auto;
+}
+/* A still of the city, shown until the live one has drawn, then faded out. The city's camera fits a
+   61 x 46 piece of ground into the frame; the still is 101.2 units wide, so this width puts every
+   building exactly where the canvas will draw it, whatever shape the window is. */
+.lite .dash-loading {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 520ms ease;
+}
+.lite .dash-loading[data-state="on"] {
+  opacity: 0;
+}
+.lite .dash-poster {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(min(100cqw / 61, 100cqh / 46) * 101.2);
+  max-width: none;
+  height: auto;
+  transform: translate(-50%, -50%);
+}
+.lite .dash:not([data-city="off"]) .dash-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.lite .dash:not([data-city="off"]) .dash-note {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  max-width: 320px;
+  margin: 0;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.94);
+  font-size: var(--text-sm);
+  z-index: 2;
+}
+.lite .dash:not([data-city="off"]) .dash-hud {
+  position: absolute;
+  left: 16px;
+  bottom: 18px;
+  padding: 10px 20px 10px 14px;
+  background: rgba(22, 27, 33, 0.88);
+  color: #f6f3ec;
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  z-index: 2;
+}
+.lite .dash:not([data-city="off"]) .dash-balance-value {
+  font-size: 1.7rem;
+}
+/* The checklist takes the top-left corner, clear of the four buildings. */
+.lite .dash:not([data-city="off"]) .checklist {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: 300px;
+  z-index: 2;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(22, 27, 33, 0.88);
+  color: #f6f3ec;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+.lite .dash:not([data-city="off"]) .checklist-title {
+  color: inherit;
+  font-size: 1.1rem;
+}
+.lite .dash:not([data-city="off"]) .checklist-count,
+.lite .dash:not([data-city="off"]) .checklist-hint,
+.lite .dash:not([data-city="off"]) .checklist-dismiss,
+.lite .dash:not([data-city="off"]) .checklist-step.done .checklist-label {
+  color: rgba(246, 243, 236, 0.66);
+}
+.lite .dash:not([data-city="off"]) .checklist-hint {
+  display: none;
+}
+.lite .dash:not([data-city="off"]) .checklist-step.done .checklist-box {
+  background: #f5b62a;
+  border-color: #f5b62a;
+  color: #2a1d00;
+}
+/* Over the city the dimmer covers the frame and leaves a ringed hole on the building; the words sit
+   beside the ring, on whichever side has room. Before the building's place is known they sit in the middle. */
+.lite .dash:not([data-city="off"]) .tour-dim {
+  position: absolute;
+  z-index: 4;
+}
+.lite .dash[data-tour-side] .tour-dim {
+  background: radial-gradient(
+    circle at var(--spot-x) var(--spot-y),
+    transparent calc(var(--spot-r) - 3px),
+    rgba(255, 255, 255, 0.96) calc(var(--spot-r) - 2px),
+    rgba(255, 255, 255, 0.96) calc(var(--spot-r) + 1px),
+    rgba(10, 13, 18, 0.76) calc(var(--spot-r) + 2px)
+  );
+}
+.lite .dash:not([data-city="off"]) .tour {
+  position: absolute;
+  z-index: 5;
+  width: 340px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+}
+.lite .dash[data-tour-side] .tour {
+  transform: none;
+  top: clamp(16px, calc(var(--spot-y) - 110px), calc(100% - 300px));
+}
+.lite .dash[data-tour-side="right"] .tour {
+  left: min(calc(var(--spot-x) + var(--spot-r) + 28px), calc(100% - 356px));
+}
+.lite .dash[data-tour-side="left"] .tour {
+  left: auto;
+  right: min(calc(100% - var(--spot-x) + var(--spot-r) + 28px), calc(100% - 356px));
+}
+.lite .dash:not([data-city="off"]) .tour-text {
+  font-size: 1rem;
+}
+/* The strip's own mark for the current place is under the dimmer here; the ring does that job. */
+.lite .dash:not([data-city="off"]):has(.tour) .dash-link.touring {
+  position: static;
+}
+.lite .dash:not([data-city="off"]) .dash-links {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 0;
+  background: rgba(22, 27, 33, 0.88);
+  border-radius: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  z-index: 2;
+}
+.lite .dash:not([data-city="off"]) .dash-link {
+  background: none;
+  border: 0;
+  color: #f6f3ec;
+  padding: 10px 22px;
+  text-align: center;
+  white-space: nowrap;
+}
+.lite .dash:not([data-city="off"]) .dash-link + .dash-link {
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+}
+.lite .dash:not([data-city="off"]) a.dash-link:hover,
+.lite .dash:not([data-city="off"]) a.dash-link:focus-visible,
+.lite .dash:not([data-city="off"]) .dash-link.touring {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+.lite .dash:not([data-city="off"]) a.dash-link:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
+}
+.lite .dash:not([data-city="off"]) .dash-link-sign {
+  font-size: 1.15rem;
+}
+.lite .dash:not([data-city="off"]) .dash-link-label {
+  color: rgba(246, 243, 236, 0.7);
+}
+.lite .dash:not([data-city="off"]) .dash-link.locked {
+  color: rgba(246, 243, 236, 0.5);
+}
+.lite .dash:not([data-city="off"]) .dash-link-blurb {
+  display: none;
+}
+.lite .dash:not([data-city="off"]) .dash-foot {
+  position: absolute;
+  right: 16px;
+  bottom: 18px;
+  margin: 0;
+  padding: 6px 12px;
+  gap: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 4px;
+  font-size: var(--text-sm);
+  z-index: 2;
+}
+.lite .city-tag {
+  display: inline-block;
+  padding: 5px 12px;
+  background: #161b21;
+  color: #f6f3ec;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  border-radius: 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.lite .city-tag.locked {
+  background: #5b6168;
+}
+.lite .city-tag-wrap {
+  pointer-events: none;
+}
+
+/* ---------- the coin: beside a balance, and the loading mark when large ---------- */
+.lite .coin {
+  --coin: 30px;
+  display: inline-block;
+  width: var(--coin);
+  height: var(--coin);
+  flex: none;
+  perspective: 300px;
+  vertical-align: middle;
+}
+.lite .coin-large {
+  --coin: 84px;
+}
+.lite .coin-spin {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: coin-turn 3.6s linear infinite;
+}
+.lite .coin-large .coin-spin {
+  animation-duration: 1.3s;
+}
+.lite .coin-face,
+.lite .coin-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+.lite .coin-face {
+  display: grid;
+  place-items: center;
+  font-family: var(--font-serif);
+  font-size: calc(var(--coin) * 0.62);
+  line-height: 1;
+  color: #7a4d00;
+  background: radial-gradient(circle at 34% 30%, #ffe89a 0%, #f5b62a 46%, #d48f10 100%);
+  box-shadow:
+    inset 0 0 0 calc(var(--coin) * 0.07) #e0a01c,
+    inset 0 0 0 calc(var(--coin) * 0.1) rgba(122, 77, 0, 0.35);
+  backface-visibility: hidden;
+  transform: translateZ(calc(var(--coin) * 0.05));
+}
+.lite .coin-back {
+  transform: rotateY(180deg) translateZ(calc(var(--coin) * 0.05));
+}
+/* The rim: a darker disc between the faces, seen as the coin turns edge-on. */
+.lite .coin-edge {
+  background: #b87a0a;
+  box-shadow:
+    calc(var(--coin) * 0.02) 0 0 #b87a0a,
+    calc(var(--coin) * -0.02) 0 0 #b87a0a;
+}
+@keyframes coin-turn {
+  to {
+    transform: rotateY(360deg);
   }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lite .coin-spin {
+    animation: none;
+  }
+}
+
+/* ---------- the cover: a building's colour closes over the screen while its page opens ---------- */
+.lite .cover {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: var(--cover);
+  color: #fff;
+  pointer-events: none;
+  /* An iris: shut to a point in the middle, where the building is. */
+  clip-path: circle(0% at 50% 50%);
+  transition: clip-path 320ms cubic-bezier(0.7, 0, 0.3, 1);
+}
+.lite .cover-in,
+.lite .cover-out {
+  clip-path: circle(100% at 50% 50%);
+  pointer-events: auto;
+}
+.lite .cover-out {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 320ms ease;
+}
+.lite .cover-name {
+  margin: 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  opacity: 0;
+}
+.lite .cover-in .cover-name {
+  animation: cover-name 360ms cubic-bezier(0.2, 0.7, 0.2, 1) 140ms both;
+}
+.lite .cover-out .cover-name {
+  opacity: 1;
+}
+.lite .cover-sign {
+  font-family: var(--font-serif);
+  font-size: clamp(3.2rem, 11vw, 8.5rem);
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+}
+.lite .cover-label {
+  font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.24em;
+  opacity: 0.8;
+}
+@keyframes cover-name {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* A thin line that runs along the bottom, only if the page is slow to arrive. */
+.lite .cover-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  overflow: hidden;
+  opacity: 0;
+}
+.lite .cover-in .cover-bar {
+  animation: cover-bar-show 200ms ease 700ms forwards;
+}
+.lite .cover-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 34%;
+  background: rgba(255, 255, 255, 0.85);
+  animation: cover-bar-run 1.1s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+}
+@keyframes cover-bar-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes cover-bar-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lite .cover {
+    clip-path: none;
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+  .lite .cover-in {
+    opacity: 1;
+  }
+  .lite .cover-in .cover-name {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* ---------- the shop: a megastore's layout in Fellows Lite's own lettering ---------- */
+.lite .shop {
+  --shop-night: #1b232d;
+  --shop-night-2: #27323f;
+  --shop-gold: #f5b62a;
+  --shop-gold-ink: #2a1d00;
+  display: block;
+  background: #eef0f2;
+  min-height: 70vh;
+}
+.lite .shop-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 12px clamp(16px, 4vw, 40px);
+  background: var(--shop-night);
+  color: #fff;
+}
+/* The way back to the city, part of the bar: set off from the shop's name by a thin rule. */
+.lite .shop-back {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 16px 6px 4px;
+  border-right: 1px solid rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.lite .shop-back:hover,
+.lite .shop-back:focus-visible {
+  color: var(--shop-gold);
+  outline: none;
+}
+.lite .shop-back:focus-visible {
+  text-decoration: underline;
+}
+.lite .shop-mark {
+  font-size: 1.7rem;
+  line-height: 1;
+  color: #fff;
+  text-decoration: none;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+}
+.lite .shop-mark span {
+  color: var(--shop-gold);
+  font-size: 1rem;
+}
+.lite .shop-mark:hover,
+.lite .shop-mark:focus-visible,
+.lite .shop-orders-link:hover,
+.lite .shop-orders-link:focus-visible {
+  border-color: #fff;
+  outline: none;
+}
+.lite .shop-search {
+  flex: 1 1 260px;
+  display: flex;
+  min-width: 0;
+}
+.lite .shop-search input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 1rem;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 4px 0 0 4px;
+}
+.lite .shop-search input:focus-visible {
+  outline: 3px solid var(--shop-gold);
+  outline-offset: -1px;
+}
+.lite .shop-search button {
+  font: inherit;
+  font-size: 1rem;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 0 4px 4px 0;
+  background: var(--shop-gold);
+  color: var(--shop-gold-ink);
+  cursor: pointer;
+}
+.lite .shop-search button:hover {
+  filter: brightness(1.06);
+}
+.lite .shop-wallet {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lite .shop-wallet p {
+  margin: 0;
+  display: grid;
+  line-height: 1.15;
+}
+.lite .shop-wallet-label {
+  font-size: var(--text-xs);
+  color: rgba(255, 255, 255, 0.72);
+}
+.lite .shop-wallet strong {
+  font-size: 1.15rem;
+  font-weight: 400;
+}
+.lite .shop-orders-link {
+  color: #fff;
+  text-decoration: none;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+}
+.lite .shop-body {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px clamp(16px, 4vw, 40px) 48px;
+  display: grid;
+  gap: 20px;
+}
+.lite .shop-narrow {
+  max-width: 640px;
+}
+.lite .shop-heading {
+  margin: 0;
+  font-size: 1.9rem;
+}
+.lite .shop-notice {
+  margin: 0;
+  padding: 12px 16px;
+  background: #fff;
+  border: 1px solid #d9a441;
+  border-left-width: 5px;
+}
+.lite .shop-notice.good {
+  border-color: var(--success);
+}
+.lite .shop-empty {
+  margin: 0;
+  padding: 40px 20px;
+  background: #fff;
+  text-align: center;
+  color: var(--ink-muted);
+}
+.lite .shop-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.lite .shop-card {
+  background: #fff;
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  grid-template-rows: auto auto 1fr;
+}
+.lite .shop-card-picture {
+  aspect-ratio: 4 / 3;
+  background: #f3f4f5;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.lite .shop-card-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.lite .shop-card-picture span {
+  font-size: 3rem;
+  color: var(--ink-faint);
+}
+.lite .shop-card-name {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.25;
+}
+.lite .shop-card-text,
+.lite .shop-small {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+.lite .shop-price {
+  margin: 0;
+}
+.lite .shop-price strong {
+  font-size: 1.6rem;
+  font-weight: 400;
+}
+.lite .shop-stock {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--success);
+}
+.lite .shop-stock.out {
+  color: var(--danger);
+}
+.lite .shop-buy {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  font: inherit;
+  font-size: 1rem;
+  padding: 9px 18px;
+  border: 1px solid #c98f12;
+  border-radius: 999px;
+  background: var(--shop-gold);
+  color: var(--shop-gold-ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+.lite .shop-buy:hover:not(.off):not(:disabled) {
+  filter: brightness(1.06);
+}
+.lite .shop-buy:focus-visible {
+  outline: 3px solid var(--shop-night);
+  outline-offset: 2px;
+}
+.lite .shop-buy.off,
+.lite .shop-buy:disabled {
+  background: #e7e9ec;
+  border-color: #d5d9dd;
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+.lite .shop-summary {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 20px;
+  background: #fff;
+  padding: 18px 20px;
+}
+.lite .shop-summary dt {
+  color: var(--ink-muted);
+}
+.lite .shop-summary dd {
+  margin: 0;
+}
+.lite .shop-address-line {
+  display: block;
+}
+.lite .shop-orders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.lite .shop-order {
+  background: #fff;
+  padding: 14px 18px;
+  display: grid;
+  gap: 4px;
+}
+.lite .shop-order-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+.lite .shop-order-head strong {
+  font-weight: 400;
+  font-size: 1.15rem;
+}
+.lite .shop-status {
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+}
+.lite .shop-status.fulfilled {
+  color: var(--success);
+}
+.lite .shop-status.refunded {
+  color: var(--ink-muted);
 }

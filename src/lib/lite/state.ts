@@ -3,6 +3,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db";
 import { liteDays, liteLapseEntries, liteLedger, liteProjects, liteRates } from "@/db/schema";
 import type { Tx } from "@/lib/locks";
+import { balanceOf } from "./balance";
 import { coinsFor, rateAt, type Rate } from "./coins";
 import type { Participant } from "./participants";
 import { computeStreak, type DayTotals, type Streak } from "./streak";
@@ -43,7 +44,7 @@ export type LiteState = {
   streak: Streak;
   /** Seconds today from each source, across projects. */
   todayTotals: DayTotals;
-  /** Hundredths of a coin. */
+  /** Spendable coins in hundredths: paid days minus shop orders that weren't refunded. */
   balance: number;
   /** A project's days that have any record, oldest first. */
   daysOf(projectId: string): DayPrice[];
@@ -79,6 +80,7 @@ export async function loadState(conn: Conn, participant: Participant, now: Date 
     ? await conn.select().from(liteLedger).where(inArray(liteLedger.projectId, ids)).orderBy(asc(liteLedger.day))
     : [];
   const rates = await loadRates(conn);
+  const balance = await balanceOf(conn, participant.userId);
 
   // The participant's day totals across projects decide what is productive.
   const totals = new Map<Day, DayTotals>();
@@ -147,7 +149,7 @@ export async function loadState(conn: Conn, participant: Participant, now: Date 
     ledger,
     streak,
     todayTotals: totals.get(today) ?? { hackatimeSeconds: 0, lapseSeconds: 0 },
-    balance: ledger.reduce((sum, l) => sum + l.coins, 0),
+    balance,
     daysOf,
     unpaidOf,
     pendingOf: (projectId) => unpaidOf(projectId).reduce((sum, d) => sum + d.coins, 0),

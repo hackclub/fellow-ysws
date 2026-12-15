@@ -5,6 +5,8 @@ import { closeDb, db } from "@/db";
 import {
   applications,
   CREDITED_SECONDS,
+  liteShopItems,
+  liteShopOrders,
   programExits,
   programMilestones,
   shipContributions,
@@ -98,8 +100,29 @@ describe("database constraints", () => {
       await constraintOf(db().insert(applications).values({ ...projectApp(u), hackatimeSecondsSnapshot: 7199 })),
     ).toBe("applications_hours_match_kind");
     expect(
-      await constraintOf(db().insert(applications).values({ ...projectApp(u), kind: "aid" })),
+      await constraintOf(db().insert(applications).values({ ...projectApp(u), kind: "aid", aidBasis: "self_reported" })),
     ).toBe("applications_hours_match_kind");
+  });
+
+  it("requires an aid basis on aid applications and refuses one on project applications", async () => {
+    const aid = (userId: string) => ({ id: randomUUID(), userId, kind: "aid" as const, contentEnc: "x" });
+    expect(await constraintOf(db().insert(applications).values(aid(await makeUser())))).toBe(
+      "applications_aid_basis_matches_kind",
+    );
+    expect(
+      await constraintOf(db().insert(applications).values({ ...projectApp(await makeUser()), aidBasis: "automatic" })),
+    ).toBe("applications_aid_basis_matches_kind");
+    await db().insert(applications).values({ ...aid(await makeUser()), aidBasis: "automatic" });
+    await db().insert(applications).values({ ...aid(await makeUser()), aidBasis: "self_reported" });
+  });
+
+  it("keeps a newcomer result and the time it was checked together", async () => {
+    const id = await makeUser();
+    const set = (v: { newcomer: boolean | null; newcomerCheckedAt: Date | null }) =>
+      constraintOf(db().update(users).set(v).where(eq(users.id, id)));
+    expect(await set({ newcomer: true, newcomerCheckedAt: null })).toBe("users_newcomer_checked");
+    expect(await set({ newcomer: null, newcomerCheckedAt: new Date() })).toBe("users_newcomer_checked");
+    expect(await set({ newcomer: false, newcomerCheckedAt: new Date() })).toBeUndefined();
   });
 
   it("accepts a fee that is a multiple of 2 hours and covered by the snapshot", async () => {
@@ -313,6 +336,61 @@ describe("database constraints", () => {
           }),
         ),
       ).toBe("ship_contributions_hours");
+    });
+  });
+  describe("the Fellows Lite shop", () => {
+    const item = (createdByUserId: string, over: Partial<typeof liteShopItems.$inferInsert> = {}) => ({ id: randomUUID(), name: "Sticker pack", price: 4000, createdByUserId, ...over });
+    const order = (userId: string, itemId: string, over: Partial<typeof liteShopOrders.$inferInsert> = {}) => ({
+      id: randomUUID(),
+      userId,
+      itemId,
+      itemName: "Sticker pack",
+      price: 4000,
+      addressEnc: "x",
+      checkoutToken: randomUUID(),
+      ...over,
+    });
+
+    it("refuses an item with no price or negative stock", async () => {
+      const u = await makeUser();
+      expect(await constraintOf(db().insert(liteShopItems).values(item(u, { price: 0 })))).toBe("lite_shop_items_price_positive");
+      expect(await constraintOf(db().insert(liteShopItems).values(item(u, { price: -5 })))).toBe("lite_shop_items_price_positive");
+      expect(await constraintOf(db().insert(liteShopItems).values(item(u, { stock: -1 })))).toBe("lite_shop_items_stock_nonneg");
+      expect(await constraintOf(db().insert(liteShopItems).values(item(u, { stock: 0 })))).toBeUndefined();
+    });
+
+    it("refuses an order with no price, a reused checkout token, or an unknown status", async () => {
+      const u = await makeUser();
+      const i = item(u);
+      await db().insert(liteShopItems).values(i);
+      expect(await constraintOf(db().insert(liteShopOrders).values(order(u, i.id, { price: 0 })))).toBe("lite_shop_orders_price_positive");
+      await db().insert(liteShopOrders).values(order(u, i.id, { checkoutToken: "once" }));
+      expect(await constraintOf(db().insert(liteShopOrders).values(order(u, i.id, { checkoutToken: "once" })))).toBe("lite_shop_orders_checkout_token_unique");
+      await expect(db().insert(liteShopOrders).values(order(u, i.id, { status: "lost" as never }))).rejects.toThrow();
+    });
+
+    it("keeps an order's status in step with who fulfilled or refunded it", async () => {
+      const u = await makeUser();
+      const i = item(u);
+      await db().insert(liteShopItems).values(i);
+      const at = new Date();
+      expect(await constraintOf(db().insert(liteShopOrders).values(order(u, i.id, { status: "refunded" })))).toBe("lite_shop_orders_refund_recorded");
+      expect(await constraintOf(db().insert(liteShopOrders).values(order(u, i.id, { refundedAt: at, refundedByUserId: u })))).toBe("lite_shop_orders_refund_recorded");
+      expect(await constraintOf(db().insert(liteShopOrders).values(order(u, i.id, { status: "fulfilled" })))).toBe("lite_shop_orders_fulfilled_has_date");
+      expect(await constraintOf(db().insert(liteShopOrders).values(order(u, i.id, { status: "fulfilled", fulfilledAt: at })))).toBe("lite_shop_orders_fulfilled_recorded");
+      expect(await constraintOf(db().insert(liteShopOrders).values(order(u, i.id, { fulfilledAt: at, fulfilledByUserId: u })))).toBe("lite_shop_orders_waiting_untouched");
+      expect(await constraintOf(db().insert(liteShopOrders).values(order(u, i.id, { status: "fulfilled", fulfilledAt: at, fulfilledByUserId: u })))).toBeUndefined();
+      expect(
+        await constraintOf(db().insert(liteShopOrders).values(order(u, i.id, { status: "refunded", refundedAt: at, refundedByUserId: u }))),
+      ).toBeUndefined();
+    });
+
+    it("can't delete an item that has been ordered", async () => {
+      const u = await makeUser();
+      const i = item(u);
+      await db().insert(liteShopItems).values(i);
+      await db().insert(liteShopOrders).values(order(u, i.id));
+      expect(await constraintOf(db().delete(liteShopItems).where(eq(liteShopItems.id, i.id)))).toBe("lite_shop_orders_item_id_lite_shop_items_id_fk");
     });
   });
 });

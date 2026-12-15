@@ -1,33 +1,84 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { navItems } from "@/components/SiteShell";
+import { fundFooterLinks, navItems } from "@/components/SiteShell";
 import { LiteShell, liteNavItems } from "./LiteShell";
 import { TodayProgress } from "./TodayProgress";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard" }));
+const nav = vi.hoisted(() => ({ pathname: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname, useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }) }));
+
+const shell = (signedIn: boolean, pathname: string) => {
+  nav.pathname = pathname;
+  return render(
+    <LiteShell signedIn={signedIn} isAdmin={false} fundUrl="https://fund.test">
+      <main>page</main>
+    </LiteShell>,
+  );
+};
+const mainLinks = () => [...screen.getByRole("navigation", { name: "Main" }).querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
 
 describe("LiteShell", () => {
-  it("carries Lite's name and navigation and nothing of Fund's", () => {
-    render(
-      <LiteShell signedIn isAdmin={false}>
-        <main>page</main>
-      </LiteShell>,
-    );
-    expect(screen.getByRole("link", { name: "Hack Club Fellows Lite" })).toHaveAttribute("href", "/");
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect([...nav.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Projects", "Dashboard"]);
-    expect(document.body.textContent).not.toMatch(/Fellows Fund|FELLOWS FUND/i);
+  it("keeps the header Lite's own, and links to Fund only from the footer", () => {
+    shell(false, "/");
+    expect(screen.getByRole("link", { name: "Hack Club Fellows Lite™" })).toHaveAttribute("href", "/");
+    expect(mainLinks().map(([text]) => text)).toEqual(["How it works", "Lite or Fund?", "FAQ", "Sign in"]);
+    expect(document.querySelector("header")!.textContent).not.toMatch(/Fellows Fund|FELLOWS FUND/i);
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href")).not.toMatch(/^\/(apply|submissions|docs)\b/);
+
+    const footer = screen.getByRole("navigation", { name: "Footer" });
+    expect([...footer.querySelector("div")!.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Join FELLOWS LITE™", "/auth/start?next=/dashboard"],
+      ["Projects", "/projects"],
+      ["FELLOWS FUND™", "https://fund.test"],
+      ["FAQ", "/#faq"],
+    ]);
+    expect(screen.getByRole("link", { name: "Privacy and terms" })).toBeInTheDocument();
+  });
+
+  it("has no navigation bar once signed in: every page inside has only the way back to the city", () => {
+    for (const path of ["/hq", "/projects", "/projects/new", "/admin"]) {
+      const { unmount } = shell(true, path);
+      expect(document.querySelector("header")).toBeNull();
+      expect(mainLinks()).toEqual([["← Back to the city", "/dashboard"]]);
+      unmount();
+    }
+  });
+
+  it("puts nothing above the city itself, the join step or the shop", () => {
+    // The shop carries its own way back in its bar.
+    for (const path of ["/dashboard", "/join", "/shop", "/shop/orders"]) {
+      const { unmount } = shell(true, path);
+      expect(document.querySelector("header")).toBeNull();
+      expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+      unmount();
+    }
+  });
+
+  it("keeps the site's navigation on the home page, and for visitors on every page", () => {
+    shell(true, "/").unmount();
+    shell(true, "/");
+    expect(mainLinks().map(([text]) => text)).toEqual(["How it works", "Lite or Fund?", "FAQ", "Dashboard", "Shop"]);
+    document.body.innerHTML = "";
+    shell(false, "/projects");
+    expect(mainLinks().map(([text]) => text)).toContain("Sign in");
   });
 
   it("offers sign-in to visitors and review to admins", () => {
-    expect(liteNavItems(false, false).map((i) => i.href)).toEqual(["/", "/auth/start?next=/dashboard"]);
-    expect(liteNavItems(true, true).map((i) => i.label)).toEqual(["Projects", "Dashboard", "Review"]);
+    expect(liteNavItems(false, false).map((i) => i.href)).toEqual(["/#how", "/#compare", "/#faq", "/auth/start?next=/dashboard"]);
+    expect(liteNavItems(true, true).map((i) => i.label)).toEqual(["How it works", "Lite or Fund?", "FAQ", "Dashboard", "Shop", "Review"]);
+  });
+});
+
+describe("Fund navigation and footer", () => {
+  it("shows visitors four links, applicants their submissions, admins the review area", () => {
+    expect(navItems(false, false).map((i) => i.href)).toEqual(["/apply", "/#how", "/#compare", "/#faq"]);
+    expect(navItems(true, false).at(-1)).toEqual({ href: "/submissions", label: "Submissions" });
+    expect(navItems(true, true).at(-1)).toEqual({ href: "/admin", label: "Review" });
   });
 
-  it("leaves Fund's navigation as it was", () => {
-    expect(navItems(false).map((i) => i.href)).toEqual(["/apply", "/submissions", "/docs", "/#faq"]);
-    expect(navItems(true).at(-1)).toEqual({ href: "/admin", label: "Review" });
+  it("lists Fellows Lite in the footer only while Lite has an address", () => {
+    expect(fundFooterLinks("https://lite.test").map((l) => l.label)).toEqual(["Apply to FELLOWS FUND™", "FELLOWS LITE™", "Docs", "FAQ"]);
+    expect(fundFooterLinks(null).map((l) => l.label)).toEqual(["Apply to FELLOWS FUND™", "Docs", "FAQ"]);
   });
 });
 

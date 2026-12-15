@@ -91,9 +91,9 @@ A public project page SHALL show the project's name and description, the owner's
 - **WHEN** a public project has a newer ship that is submitted but not decided
 - **THEN** that ship and the journal entries it covers are not shown
 
-### Requirement: The Lite home page lists public projects
-The Lite home page SHALL list public projects, most recently approved ship first, each linking to its public page. Hidden projects and projects with no approved ship SHALL NOT be listed.
+### Requirement: The Lite projects page lists public projects
+The Lite projects page at `/projects` SHALL list public projects, most recently approved ship first, each linking to its public page. Hidden projects and projects with no approved ship SHALL NOT be listed. The Lite home page does not list projects.
 
 #### Scenario: Directory
-- **WHEN** a visitor opens the Lite home page
+- **WHEN** a visitor opens the Lite projects page
 - **THEN** they see public projects ordered by their latest approved ship, and no hidden project

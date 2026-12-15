@@ -32,6 +32,12 @@ export default defineConfig({
       AIRTABLE_PAT: "pat-e2e",
       AIRTABLE_APP_NAME: "appE2E",
       AIRTABLE_TABLE_NAME: "tblE2E",
+      // Override .env so e2e runs never query the real unified database. The mock answers on the
+      // Airtable host: everyone has a record except ids starting "ident!new".
+      UNIFIED_PAT_TOKEN: "pat-unified-e2e",
+      UNIFIED_APP_NAME: "appUNIFIED",
+      UNIFIED_TABLE_NAME: "tblUNIFIED",
+      UNIFIED_EMAIL_FIELD: "Email",
       R2_ACCOUNT_ID: "e2e",
       R2_ACCESS_KEY_ID: "e2e-access",
       R2_SECRET_ACCESS_KEY: "e2e-secret",

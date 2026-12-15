@@ -26,18 +26,18 @@ Lite pages SHALL be served only on the configured Lite address. The Fund address
 - **THEN** it is not found and the Fund site behaves exactly as before
 
 ### Requirement: Lite pages carry only Lite branding
-Every page on the Lite address SHALL use the Lite header, footer, navigation, page title and description. It SHALL NOT show the Fund name, Fund navigation links or a link to apply to Fund.
+Every page on the Lite address SHALL use the Lite header, navigation, page title and description, and the header SHALL NOT show the Fund name or any Fund navigation link. The Lite home page and footer MAY name and link to Fund, as the `landing-pages` capability defines; no other Lite page SHALL.
 
 #### Scenario: Lite shell
 - **WHEN** a visitor opens any Lite page
-- **THEN** the header, footer and browser tab title are Lite's, and no Fund navigation link is present
+- **THEN** the header and browser tab title are Lite's, and no Fund navigation link is in the header
 
 ### Requirement: Fund is unchanged
-On the Fund address, every Fund page, its copy, its navigation and its behaviour SHALL be the same as before Lite existed, whether or not a Lite address is configured.
+On the Fund address, the apply form, applicant portal, docs and admin area SHALL behave and read the same as before Lite existed, whether or not a Lite address is configured, and SHALL NOT mention Lite. The Fund home page, header and footer are defined by the `landing-pages` capability and MAY link to Lite.
 
 #### Scenario: Fund pages after Lite ships
-- **WHEN** a visitor uses the Fund home page, apply form, applicant portal and admin area with a Lite address configured
-- **THEN** each looks and behaves as it did before, and nothing on them mentions Lite
+- **WHEN** a visitor uses the apply form, applicant portal, docs and admin area with a Lite address configured
+- **THEN** each behaves as it did before, and nothing in their content mentions Lite
 
 ### Requirement: Sign-in on the Lite address
 A visitor SHALL be able to sign in with their Hack Club account from the Lite address and land back on the Lite page they came from. The same Hack Club account SHALL be the same person in Lite and in Fund. A first sign-in through Lite SHALL NOT send any Fund message to that person.

@@ -1,13 +1,12 @@
-// Mock Hack Club Auth + Hackatime (+ Airtable, R2, Slack) for end-to-end tests. 404s unless isTestMode().
+// Mock Hack Club Auth + Hackatime (+ Airtable, the unified database, R2, Slack) for end-to-end tests.
+// 404s unless isTestMode().
 import { randomBytes } from "node:crypto";
 import { notFound } from "next/navigation";
 import { NextResponse, type NextRequest } from "next/server";
 import { isTestMode } from "@/lib/test-mode";
+import { mockAddressFor } from "@/lib/test-mode-identity";
 
-type Identity = { sub: string; name: string; email: string; slack_id: string; address: Record<string, string> };
-
-// Same shape as Hack Club Auth's `address` claim (the user's primary address).
-const MOCK_ADDRESS = { street_address: "15 Falls Rd", locality: "Shelburne", region: "VT", postal_code: "05482", country: "US" };
+type Identity = { sub: string; name: string; email: string; slack_id: string; address?: Record<string, string> };
 type Project = { name: string; total_seconds: number };
 
 const g = globalThis as unknown as {
@@ -101,6 +100,19 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     const v = new URL(q.get("url") ?? "http://x").searchParams.get("v") ?? "";
     return v.startsWith("private") ? NextResponse.json({}, { status: 401 }) : NextResponse.json({ title: "pitch" });
   }
+  // Mock unified database: everyone has a record except Hack Club ids starting "ident!new", whose
+  // emails start "identnew". So only tests that sign in as such an id see automatic financial aid.
+  if (provider === "airtable" && route === "v0/appUNIFIED/tblUNIFIED") {
+    if (req.headers.get("authorization") !== "Bearer pat-unified-e2e") {
+      return NextResponse.json({ error: { type: "AUTHENTICATION_REQUIRED" } }, { status: 401 });
+    }
+    const m = /^LOWER\(TRIM\(\{Email\}\)\) = '((?:[^'\\]|\\.)*)'$/.exec(q.get("filterByFormula") ?? "");
+    if (!m) return NextResponse.json({ error: { type: "INVALID_FILTER_BY_FORMULA" } }, { status: 422 });
+    const email = m[1].replace(/\\(.)/g, "$1");
+    return NextResponse.json({
+      records: email.startsWith("identnew") ? [] : [{ id: "recUNIFIEDe2e0001", createdTime: new Date().toISOString(), fields: { Email: email } }],
+    });
+  }
   const who = state.tokens.get(req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "");
   if (route === "oauth/userinfo") {
     return who ? NextResponse.json(who) : NextResponse.json({ error: "invalid_token" }, { status: 401 });
@@ -165,7 +177,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if (route === "oauth/approve") {
     const sub = form.get("sub") || "ident!e2e-user";
     const code = randomBytes(8).toString("hex");
-    state.codes.set(code, { sub, name: `Test ${sub}`, email: `${sub.replace(/\W/g, "")}@example.com`, slack_id: mockSlackId(sub), address: MOCK_ADDRESS });
+    state.codes.set(code, { sub, name: `Test ${sub}`, email: `${sub.replace(/\W/g, "")}@example.com`, slack_id: mockSlackId(sub), address: mockAddressFor(sub) });
     const back = new URL(form.get("redirect_uri")!);
     back.searchParams.set("code", code);
     back.searchParams.set("state", form.get("state") ?? "");

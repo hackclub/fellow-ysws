@@ -1,62 +1,78 @@
 import Link from "next/link";
 import { Accordion } from "@/components/Accordion";
-import { Panel, PhotoStrip } from "@/components/ui";
-import { faq, howItWorks, whyFellows } from "@/content/landing";
+import { ClosingActions, CompareTable, Hero, HowItWorks, WhoIsBehind, WhyList } from "@/components/landing/sections";
+import { PhotoStrip } from "@/components/ui";
+import { description, eyebrow, faq, heroPhoto, howItWorks, stripPhotos, whyFellows } from "@/content/landing";
 import { recordVisit } from "@/lib/funnel";
+import { liteUrl } from "@/lib/lite/config";
 
-const photos = Array.from({ length: 5 }, (_, i) => ({
-  src: `/fellows/fellow-${i + 1}.webp`,
-  alt: `Fellow photo ${i + 1}`,
-}));
-
+// Same sections, in the same order, as the Fellows Lite home page (src/app/lite/page.tsx).
 export default async function Home() {
   await recordVisit();
+  // Null while Fellows Lite has no address: then nothing on this page links to it.
+  const lite = liteUrl();
+  const liteLink = (text: string) => (
+    <a href={lite!} className="text-link accent landing-inline">
+      {text}
+    </a>
+  );
+  const apply = (
+    <Link href="/apply" className="button">
+      Apply to FELLOWS FUND™
+    </Link>
+  );
+
   return (
     <main className="container page">
-      <PhotoStrip photos={photos} />
+      <Hero
+        eyebrow={eyebrow}
+        headline={
+          <>
+            We back teenage hackers like <em>you</em>.
+          </>
+        }
+        description={description}
+        actions={apply}
+        source="fellows"
+        photo={heroPhoto}
+        callout={
+          lite
+            ? { eyebrow: "Not ready yet?", body: <>start with {liteLink("FELLOWS LITE™")}. it is open to anyone, with no application, and it leads here.</> }
+            : undefined
+        }
+      />
 
-      <h1>
-        We back teenage hackers like <em>you</em>.
-      </h1>
+      <PhotoStrip photos={stripPhotos} />
 
-      <section className="stack" aria-labelledby="why">
-        <h2 id="why">Why Fellows?</h2>
-        <ul className="bullets">
-          {whyFellows.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-          <li>
-            <a href="#faq" className="text-link accent">
-              Fellows Fund™
-            </a>
-          </li>
-        </ul>
-        <div>
-          <Link href="/apply" className="button">
-            Apply to FELLOWS FUND™
-          </Link>
-        </div>
-      </section>
+      <WhyList title="Why Fellows?">
+        {whyFellows.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </WhyList>
 
-      <section className="stack" aria-labelledby="how">
-        <h2 id="how">How it works:</h2>
-        <ol className="cards" style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {howItWorks.map((step) => (
-            <li key={step.eyebrow}>
-              <Panel className="card">
-                <span className="card-eyebrow">{step.eyebrow}</span>
-                <span className="card-title">{step.title}</span>
-                <p className="small">{step.body}</p>
-              </Panel>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <HowItWorks steps={howItWorks} columns={3} />
 
-      <section className="stack" aria-labelledby="faq-title" id="faq" style={{ scrollMarginTop: 24 }}>
+      <CompareTable first="fund">
+        {lite && <p data-testid="compare-note">not ready to apply? {liteLink("start with FELLOWS LITE™")}. it leads here.</p>}
+      </CompareTable>
+
+      <WhoIsBehind program="fund" />
+
+      <section className="stack landing-anchor" aria-labelledby="faq-title" id="faq">
         <h2 id="faq-title">Asked and answered:</h2>
-        <Accordion entries={faq} />
+        <Accordion entries={faq} firstOpen />
       </section>
+
+      <ClosingActions>
+        <Link href="/apply" className="button quiet">
+          Apply to FELLOWS FUND™
+        </Link>
+        {lite && (
+          <a href={lite} className="button quiet">
+            Start with FELLOWS LITE™
+          </a>
+        )}
+      </ClosingActions>
     </main>
   );
 }

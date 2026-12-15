@@ -16,6 +16,12 @@ export default async function LiteAdminLayout({ children }: { children: ReactNod
         <Link href="/admin/rate" className="text-link">
           Rate
         </Link>
+        <Link href="/admin/shop" className="text-link">
+          Shop
+        </Link>
+        <Link href="/admin/orders" className="text-link">
+          Orders
+        </Link>
       </nav>
       {children}
     </main>

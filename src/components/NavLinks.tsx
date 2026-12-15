@@ -10,7 +10,8 @@ export function NavLinks({ items }: { items: NavItem[] }) {
   return (
     <nav className="site-nav" aria-label="Main">
       {items.map((item) => {
-        const current = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+        // A link to a section of the home page (/#faq) is never "the current page".
+        const current = !item.href.includes("#") && (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
         return (
           <Link key={item.href} href={item.href} aria-current={current ? "page" : undefined}>
             {item.label}

@@ -1,35 +1,62 @@
-// Landing page copy. Edit freely: the program-site spec fixes the sections, not the words.
+// Fellows Fund home page copy. The sections are fixed by the landing-pages spec; the words are free to edit.
+// What the page says about Fellows Lite and Hack Club lives in ./compare.ts, shared with the Lite page.
 import type { AccordionEntry } from "@/components/Accordion";
+import type { LandingPhoto, LandingStep } from "@/components/landing/sections";
+import { ACCEPTANCE_RATE, whatIsHackClub } from "./compare";
+
+export const eyebrow = `Ten weeks. Funded. ${ACCEPTANCE_RATE} acceptance rate.`;
+
+export const description =
+  "nine weeks online with a cohort, a mentor and funding. then one week in san francisco, pitching what you built to real investors.";
+
+/** The large photo beside the headline: a file under /public. Fellows Lite shows the same photo. */
+export const heroPhoto: LandingPhoto = {
+  src: "/fellows/san-francisco.jpeg",
+  alt: "A steep San Francisco street lined with trees and parked cars, in hazy evening light",
+  label: "Fellow photo",
+};
+
+/** The photo strip under the hero. Fellows Lite shows the same photos (see ./lite-landing.tsx). */
+export const stripPhotos: { src?: string; alt: string }[] = Array.from({ length: 5 }, (_, i) => ({
+  src: `/fellows/fellow-${i + 1}.webp`,
+  alt: `Fellow photo ${i + 1}`,
+}));
 
 export const whyFellows = [
-  "ten weeks is enough time to build something real.",
-  "you'll be mentored, funded, and receive guidance in your respective field",
-  "the last week is in a fully funded trip to san francisco, pitching to real investors.",
+  "ten weeks is long enough to build something real.",
+  "you get a mentor, funding, and guidance in your field.",
+  "the last week is a fully funded trip to san francisco, where you pitch to investors.",
+  `it is selective. ${ACCEPTANCE_RATE} of applicants are accepted.`,
+  "you can bring up to 3 partners.",
 ];
 
-export const howItWorks = [
+export const howItWorks: LandingStep[] = [
   {
     eyebrow: "To apply",
     title: "A project + 2 hours™ per person",
-    body: "pick a project you've worked on, record a one minute video, and apply. the fee is two hours per person on your team: pay it all from your project, or have each teammate pay their own. brand new to hack club? ask for aid instead of a project.",
+    body: "pick a project you have worked on, record a one-minute video, and apply. new to Hack Club? ask for financial aid instead.",
   },
   {
     eyebrow: "Weeks 1–9",
     title: "Build from wherever you are",
-    body: "nine weeks online with your cohort. mentorship, funding, and more",
+    body: "nine weeks online with your cohort, with a mentor and funding behind you.",
   },
   {
     eyebrow: "Week 10",
     title: "San Francisco, IRL",
-    body: "one week in person. pitch what you built to real investors.",
+    body: "one week in person, pitching what you built to investors.",
   },
 ];
 
-const TODO = <p className="muted">[answer coming soon]</p>;
-
 export const faq: AccordionEntry[] = [
-  { question: "What is Fellows Fund™?", answer: "A 10 week accelerator to bring your idea to life. If accepted, you will be mentored and funded for 10 weeks, before meeting in San Francisco and pitching it to real investors." },
-  { question: "What do we do?", answer: "these weekly meetings would be regarding strategy, how to get your first customer, and overall just helping you out wherever it makes sense." },
+  {
+    question: "What is Fellows Fund™?",
+    answer: "a ten-week program from Hack Club that backs teenage hackers: nine weeks online with funding and a mentor, then one week in san francisco pitching to investors.",
+  },
+  {
+    question: "How selective is it?",
+    answer: `very. about ${ACCEPTANCE_RATE} of applicants are accepted, and some are invited to a short interview first.`,
+  },
   {
     question: "Am I too early?",
     answer: (
@@ -51,7 +78,7 @@ export const faq: AccordionEntry[] = [
       </p>
     ),
   },
-  { question: "What happens in San Francisco?", answer: "you will stay for 3 days pitching and networking to real investors, touring companies, etc" },
+  { question: "What happens in San Francisco?", answer: "you pitch what you built to real investors, meet people, and tour companies." },
   {
     question: "What is financial aid?",
     answer: (
@@ -62,4 +89,5 @@ export const faq: AccordionEntry[] = [
       </p>
     ),
   },
+  { question: "What is Hack Club?", answer: whatIsHackClub },
 ];

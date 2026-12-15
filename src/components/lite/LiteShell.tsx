@@ -1,30 +1,39 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
-import { NavLinks, type NavItem } from "@/components/NavLinks";
+import type { NavItem } from "@/components/NavLinks";
 import { SiteFooter } from "@/components/SiteFooter";
+import { LiteHeader } from "./LiteHeader";
+import { LITE_SIGN_IN } from "./nav";
+import { TransitionCover } from "./TransitionCover";
 
-export const LITE_NAME = "Hack Club Fellows Lite";
+export { LITE_NAME, LITE_SIGN_IN, liteNavItems } from "./nav";
 
-/** Lite's own navigation. Paths are as the Lite host serves them (the proxy maps them to /lite). */
-export function liteNavItems(signedIn: boolean, isAdmin: boolean): NavItem[] {
-  const items: NavItem[] = [{ href: "/", label: "Projects" }];
-  items.push(signedIn ? { href: "/dashboard", label: "Dashboard" } : { href: "/auth/start?next=/dashboard", label: "Sign in" });
-  if (isAdmin) items.push({ href: "/admin", label: "Review" });
-  return items;
+/** The footer's first column on the Lite site. */
+export function liteFooterLinks(fundUrl: string): NavItem[] {
+  return [
+    { href: LITE_SIGN_IN, label: "Join FELLOWS LITE™" },
+    { href: "/projects", label: "Projects" },
+    { href: fundUrl, label: "FELLOWS FUND™" },
+    { href: "/#faq", label: "FAQ" },
+  ];
 }
 
-/** The Fellows Lite header and footer. Nothing here names or links to Fellows Fund. */
-export function LiteShell({ signedIn, isAdmin, children }: { signedIn: boolean; isAdmin: boolean; children: ReactNode }) {
+/** The Fellows Lite header and footer. The header is Lite's alone (and gone once signed in); the footer links to Fellows Fund. */
+export function LiteShell({
+  signedIn,
+  isAdmin,
+  fundUrl,
+  children,
+}: {
+  signedIn: boolean;
+  isAdmin: boolean;
+  fundUrl: string;
+  children: ReactNode;
+}) {
   return (
     <div className="lite">
-      <header className="container site-header">
-        <Link href="/" className="site-name">
-          {LITE_NAME}
-        </Link>
-        <NavLinks items={liteNavItems(signedIn, isAdmin)} />
-      </header>
-      {children}
-      <SiteFooter />
+      <LiteHeader signedIn={signedIn} isAdmin={isAdmin} />
+      <TransitionCover>{children}</TransitionCover>
+      <SiteFooter fellows={liteFooterLinks(fundUrl)} source="fellows-lite" />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coinsFor, formatCoins, formatMultiplier, parseRate, rateAt } from "./coins";
+import { coinsFor, formatCoins, formatMultiplier, parsePrice, parseRate, parseStock, rateAt } from "./coins";
 
 const H = 3600;
 
@@ -64,5 +64,22 @@ describe("formatting and parsing", () => {
     expect(parseRate("ten")).toBeNull();
     expect(parseRate("1.234")).toBeNull();
     expect(parseRate("")).toBeNull();
+  });
+});
+
+describe("shop prices and stock", () => {
+  it("reads a price in coins as hundredths, and refuses zero, negatives and text", () => {
+    expect(parsePrice("25")).toBe(2500);
+    expect(parsePrice(" 12.5 ")).toBe(1250);
+    expect(parsePrice("0.01")).toBe(1);
+    for (const bad of ["0", "0.00", "-4", "free", "", "1.234", "1e3"]) expect(parsePrice(bad), bad).toBeNull();
+  });
+
+  it("reads a blank stock as unlimited and anything else as a whole number", () => {
+    expect(parseStock("")).toEqual({ ok: true, stock: null });
+    expect(parseStock("  ")).toEqual({ ok: true, stock: null });
+    expect(parseStock("0")).toEqual({ ok: true, stock: 0 });
+    expect(parseStock("12")).toEqual({ ok: true, stock: 12 });
+    for (const bad of ["-1", "1.5", "lots", "1000000"]) expect(parseStock(bad), bad).toEqual({ ok: false });
   });
 });

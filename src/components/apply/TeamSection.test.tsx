@@ -26,6 +26,7 @@ const team = (over: Partial<TeamView> = {}): TeamView => ({
   partnerSpotsLeft: 2,
   feeMode: "founder_pays",
   readyPartnerIds: [],
+  autoAid: false,
   inviteToken: "TOKEN123",
   ...over,
 });

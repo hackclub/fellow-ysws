@@ -7,7 +7,15 @@ import { decrypt, encrypt, hcIdHash } from "@/lib/crypto";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { lockUser, type Tx } from "@/lib/locks";
 import { suppress, unsuppressDeleted } from "@/lib/outreach/queue";
-import { isTiedPartner, lockForApplication, onPendingDelete, teamForSubmit } from "@/lib/teams/service";
+import {
+  applicantIds,
+  isTiedPartner,
+  lockForApplication,
+  onPendingDelete,
+  teamForSubmit,
+  teamFormIsStale,
+} from "@/lib/teams/service";
+import { teamNewcomers } from "@/lib/unified/newcomers";
 import {
   eligibleProjects,
   feeSeconds,
@@ -45,6 +53,8 @@ export type ApplicationView = {
   kind: ApplicationKind;
   /** Who paid the fee: the founder for everyone, or each person from their own project. */
   feeMode: "founder_pays" | "each_pays";
+  /** Aid applications only: automatic (someone on the team was new to Hack Club) or asked for. */
+  aidBasis: "automatic" | "self_reported" | null;
   status: ApplicationStatus;
   content: ApplicationContent;
   /** The latest round's note to the applicant: round two's once it's decided, else the first pass's. */
@@ -69,6 +79,7 @@ export function toView(row: Row): ApplicationView {
     id: row.id,
     kind: row.kind,
     feeMode: row.feeMode,
+    aidBasis: row.aidBasis,
     status: row.status,
     content: decrypt<ApplicationContent>(row.contentEnc, contentBinding(row.id)),
     note: noteEnc ? decrypt<string>(noteEnc, (round2 ? finalNoteBinding : noteBinding)(row.id)) : null,
@@ -105,8 +116,15 @@ export type ApplicantState = {
   live: ApplicationView | null;
   /** True when the user may submit now (no live app, or the live app needs changes). */
   canSubmit: boolean;
-  /** True when the aid path is open to them. */
+  /** True when they may still ask for aid themselves (the one self-reported request). */
   aidAvailable: boolean;
+  /**
+   * True when their team as it stands (or they alone) has someone new to Hack Club, so aid is
+   * automatic: no reason to write, and it doesn't touch their one request.
+   */
+  autoAid: boolean;
+  /** True when they themselves are stored as new to Hack Club. */
+  newcomer: boolean;
   /** Banned from the program after a fraud rejection. */
   banned: boolean;
 };
@@ -118,15 +136,18 @@ export async function isBanned(conn: Db | Tx, userId: string): Promise<boolean> 
 }
 
 export async function getApplicantState(user: Applicant): Promise<ApplicantState> {
-  const [live, claim, banned] = await Promise.all([
+  const [live, claim, banned, newcomers] = await Promise.all([
     liveRow(user.id),
     db().query.aidClaims.findFirst({ where: eq(aidClaims.hcIdHash, hcIdHash(user.hcId)) }),
     isBanned(db(), user.id),
+    applicantIds(db(), user.id).then((ids) => teamNewcomers(db(), ids)),
   ]);
   return {
     live: live ? toView(live) : null,
     canSubmit: !banned && (!live || canReplace(live.status)),
     aidAvailable: !banned && aidAllowed(!!claim, live),
+    autoAid: !banned && newcomers.length > 0,
+    newcomer: newcomers.includes(user.id),
     banned,
   };
 }
@@ -136,11 +157,17 @@ function listNames(names: string[]): string {
   return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+const TEAM_LOST_AUTO_AID =
+  "your team changed since you opened this page, and nobody on it is new to hack club now. you can still ask for financial aid: tell us why, then submit again";
+
 export type SubmitResult = { ok: true; id: string } | { ok: false; errors: FieldErrors };
 
 /**
  * Validates and stores an application, enforcing: one live application, the 2-hour
  * Hackatime check, the YouTube check, the one-aid-attempt rule, and supersede-on-resubmit.
+ *
+ * Whether aid is automatic is decided here, never by the form: a team with someone stored as new to
+ * Hack Club gets it, and then no reason is asked for and the one-aid-attempt rule doesn't apply.
  */
 export async function submitApplication(
   user: Applicant,
@@ -150,7 +177,21 @@ export async function submitApplication(
   teamVersion: number | null = null,
   screenshot: File | null = null,
 ): Promise<SubmitResult> {
-  const checked = validateApplication(input);
+  // Read before the transaction only to pick what the aid path must contain. It's read again, from
+  // the team as locked, before anything is written.
+  const expectsAutoAid =
+    input.kind === "aid" && (await teamNewcomers(db(), await applicantIds(db(), user.id))).length > 0;
+  // An aid form with no reason, from a team that doesn't get aid automatically: if the team changed
+  // since the form loaded, that's why. Say so, and the form comes back with the reason to fill in.
+  if (
+    input.kind === "aid" &&
+    !expectsAutoAid &&
+    !input.aidReason?.trim() &&
+    (await teamFormIsStale(db(), user.id, teamVersion))
+  ) {
+    return { ok: false, errors: { team: TEAM_LOST_AUTO_AID } };
+  }
+  const checked = validateApplication(input, { autoAid: expectsAutoAid });
   if (!checked.ok) return checked;
   const { kind, content } = checked.value;
 
@@ -213,12 +254,6 @@ export async function submitApplication(
       if (!key) return { ok: false, errors: { screenshot: SCREENSHOT_REQUIRED } };
       content.screenshotKey = key;
     }
-    if (kind === "aid") {
-      const [claim] = await tx.select().from(aidClaims).where(eq(aidClaims.hcIdHash, hash)).limit(1);
-      if (!aidAllowed(!!claim, live)) {
-        return { ok: false, errors: { form: "financial aid can only be requested once" } } as SubmitResult;
-      }
-    }
     // Checked before anything is written: returning from the transaction commits.
     const team = await teamForSubmit(tx, user.id, teamVersion);
     if (team === "stale") {
@@ -226,6 +261,19 @@ export async function submitApplication(
         ok: false,
         errors: { team: "your team changed since you opened this page. check who's on it, then submit again" },
       } as SubmitResult;
+    }
+    // Who on the team, as locked just now, is new to Hack Club. One is enough for automatic aid.
+    const newcomerIds = new Set(await teamNewcomers(tx, team.members.map((m) => m.userId)));
+    const automaticAid = kind === "aid" && newcomerIds.size > 0;
+    if (kind === "aid" && expectsAutoAid && !automaticAid) {
+      // The form skipped the aid reason because someone new was on the team, and they've since left.
+      return { ok: false, errors: { team: TEAM_LOST_AUTO_AID } } as SubmitResult;
+    }
+    if (kind === "aid" && !automaticAid) {
+      const [claim] = await tx.select().from(aidClaims).where(eq(aidClaims.hcIdHash, hash)).limit(1);
+      if (!aidAllowed(!!claim, live)) {
+        return { ok: false, errors: { form: "financial aid can only be requested once" } } as SubmitResult;
+      }
     }
     // Who pays only matters on the project path; aid applications are always recorded as founder_pays.
     const feeMode = kind === "project" ? team.feeMode : "founder_pays";
@@ -263,7 +311,8 @@ export async function submitApplication(
         } as SubmitResult;
       }
     }
-    if (kind === "aid") await tx.insert(aidClaims).values({ hcIdHash: hash }).onConflictDoNothing();
+    // Automatic aid isn't a request, so it leaves the founder's one request alone.
+    if (kind === "aid" && !automaticAid) await tx.insert(aidClaims).values({ hcIdHash: hash }).onConflictDoNothing();
     // Submitting again lifts an earlier delete's DM opt-out (a STOP reply stays).
     await unsuppressDeleted(tx, hash);
     // The live-application index isn't deferrable: retire the old row (pointing at itself)
@@ -274,13 +323,14 @@ export async function submitApplication(
       userId: user.id,
       kind,
       feeMode,
+      aidBasis: kind === "aid" ? (automaticAid ? "automatic" : "self_reported") : null,
       contentEnc: encrypt(content, contentBinding(id)),
       hackatimeSecondsSnapshot: snapshot,
       hackatimeIdEnc: hackatimeId ? encrypt(hackatimeId, hackatimeIdBinding(id)) : null,
       creditedSeconds: fee,
       teamId: team.teamId,
     });
-    await lockForApplication(tx, id, { ...team, feeMode }, SECONDS_PER_APPLICANT);
+    await lockForApplication(tx, id, { ...team, feeMode }, SECONDS_PER_APPLICANT, newcomerIds);
     if (hackatimeId) {
       await tx
         .update(users)

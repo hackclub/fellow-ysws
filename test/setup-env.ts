@@ -17,6 +17,11 @@ Object.assign(process.env, {
   AIRTABLE_PAT: "pat-test",
   AIRTABLE_APP_NAME: "appTEST",
   AIRTABLE_TABLE_NAME: "tblTEST",
+  // The unified database lookup is off unless a test turns it on (test/unified.ts). Blank beats any real .env value.
+  UNIFIED_PAT_TOKEN: "",
+  UNIFIED_APP_NAME: "",
+  UNIFIED_TABLE_NAME: "",
+  UNIFIED_EMAIL_FIELD: "",
   // Never the real Slack: test/fake-providers.ts answers this host.
   SLACK_API_URL: "https://slack.test/api",
   SLACK_USER_TOKEN: "xoxp-test",

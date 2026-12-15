@@ -4,8 +4,8 @@ import { useId, useState, type ReactNode } from "react";
 
 export type AccordionEntry = { question: string; answer: ReactNode };
 
-function Item({ entry }: { entry: AccordionEntry }) {
-  const [open, setOpen] = useState(false);
+function Item({ entry, startOpen }: { entry: AccordionEntry; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const id = useId();
   return (
     <div className="accordion-item">
@@ -37,11 +37,12 @@ function Item({ entry }: { entry: AccordionEntry }) {
   );
 }
 
-export function Accordion({ entries }: { entries: AccordionEntry[] }) {
+/** Entries start collapsed. `firstOpen` shows the first answer straight away. */
+export function Accordion({ entries, firstOpen = false }: { entries: AccordionEntry[]; firstOpen?: boolean }) {
   return (
     <div className="accordion">
-      {entries.map((e) => (
-        <Item key={e.question} entry={e} />
+      {entries.map((e, i) => (
+        <Item key={e.question} entry={e} startOpen={firstOpen && i === 0} />
       ))}
     </div>
   );

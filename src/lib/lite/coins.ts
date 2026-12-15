@@ -30,3 +30,17 @@ export function parseRate(raw: string): number | null {
   if (!/^\d{1,6}(\.\d{1,2})?$/.test(s)) return null;
   return Math.round(Number(s) * 100);
 }
+
+/** Parses what an admin types as a shop price ("25", "12.50") into hundredths, or null unless it is above zero. */
+export function parsePrice(raw: string): number | null {
+  const price = parseRate(raw);
+  return price !== null && price > 0 ? price : null;
+}
+
+/** Parses an optional stock count: blank is unlimited (null); otherwise a whole number from 0 to 100000. */
+export function parseStock(raw: string): { ok: true; stock: number | null } | { ok: false } {
+  const s = raw.trim();
+  if (!s) return { ok: true, stock: null };
+  if (!/^\d{1,6}$/.test(s) || Number(s) > 100_000) return { ok: false };
+  return { ok: true, stock: Number(s) };
+}

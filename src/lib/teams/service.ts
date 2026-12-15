@@ -7,6 +7,7 @@ import { decrypt, encrypt, inviteTokenHash, randomToken } from "@/lib/crypto";
 import { piiBinding, type UserPii } from "@/lib/auth/session";
 import type { PartnerProjectContent } from "@/lib/applications/shared";
 import { lockUser, type Tx } from "@/lib/locks";
+import { teamNewcomers } from "@/lib/unified/newcomers";
 
 // Team lifecycle (see openspec/changes/team-applications/design.md):
 //   open (locked_at NULL) --submit--> locked --"Needs changes"--> open again
@@ -28,6 +29,8 @@ export type TeamView = {
   /** Partners who have saved their own project (used in "each pays" mode). Never the content. */
   readyPartnerIds: string[];
   partnersMissingScreenshots?: string[];
+  /** Someone on the team is new to Hack Club, so the whole team gets financial aid without asking. */
+  autoAid: boolean;
   /** Only filled in for the founder. */
   inviteToken: string | null;
 };
@@ -160,6 +163,7 @@ async function toView(conn: Conn, team: TeamRow, viewerId: string): Promise<Team
     feeMode: team.feeMode,
     readyPartnerIds,
     partnersMissingScreenshots,
+    autoAid: (await teamNewcomers(conn, rows.map((r) => r.userId))).length > 0,
     inviteToken: team.founderUserId === viewerId ? decrypt<string>(team.inviteTokenEnc, tokenBinding(team.id)) : null,
   };
 }
@@ -171,6 +175,22 @@ export async function getMyTeam(userId: string): Promise<{ role: TeamRole; team:
   const team = await db().query.teams.findFirst({ where: eq(teams.id, m.teamId) });
   if (!team) return null;
   return { role: m.role, team: await toView(db(), team, userId) };
+}
+
+/** Everyone who'd be on the user's application right now: their open team as its founder, or just them. */
+export async function applicantIds(conn: Conn, userId: string): Promise<string[]> {
+  const m = await membershipOf(conn, userId);
+  if (m?.role !== "founder") return [userId];
+  const rows = await activeMemberRows(conn, m.teamId);
+  return rows.length ? rows.map((r) => r.userId) : [userId];
+}
+
+/** Whether a form that showed `postedVersion` of the founder's team is out of date (same rule as `teamForSubmit`). */
+export async function teamFormIsStale(conn: Conn, founderId: string, postedVersion: number | null): Promise<boolean> {
+  const m = await membershipOf(conn, founderId);
+  if (m?.role !== "founder") return postedVersion !== null;
+  const [team] = await conn.select().from(teams).where(eq(teams.id, m.teamId)).limit(1);
+  return !team || !isOpen(team) || postedVersion !== team.version;
 }
 
 /** Partner check used by submit and the apply page: partners on an active team can't apply. */
@@ -535,8 +555,14 @@ export async function teamForSubmit(
   };
 }
 
-/** Records who's on the application and locks the team. */
-export async function lockForApplication(tx: Tx, applicationId: string, submit: SubmitTeam, creditedPerPartner: number) {
+/** Records who's on the application (and which of them were new to Hack Club) and locks the team. */
+export async function lockForApplication(
+  tx: Tx,
+  applicationId: string,
+  submit: SubmitTeam,
+  creditedPerPartner: number,
+  newcomerIds: ReadonlySet<string> = new Set(),
+) {
   // In "each pays" mode each partner's saved project is frozen onto the application as submitted.
   const freeze = submit.feeMode === "each_pays";
   await tx.insert(applicationMembers).values(
@@ -546,6 +572,7 @@ export async function lockForApplication(tx: Tx, applicationId: string, submit: 
         applicationId,
         userId: m.userId,
         role: m.role,
+        newcomer: newcomerIds.has(m.userId),
         ...(p && {
           contentEnc: encrypt(p.content, memberContentBinding(applicationId, m.userId)),
           hackatimeSecondsSnapshot: p.seconds,
@@ -610,6 +637,15 @@ export async function membersOfApplication(applicationId: string): Promise<Membe
   return rows
     .map((r) => ({ ...r, name: names.get(r.userId) ?? "(no name)" }))
     .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === "founder" ? -1 : 1));
+}
+
+/** The members who were new to Hack Club when the application was submitted. For reviewers only. */
+export async function newcomersOfApplication(applicationId: string): Promise<string[]> {
+  const rows = await db()
+    .select({ userId: applicationMembers.userId })
+    .from(applicationMembers)
+    .where(and(eq(applicationMembers.applicationId, applicationId), eq(applicationMembers.newcomer, true)));
+  return rows.map((r) => r.userId);
 }
 
 /** A partner's project as frozen on an "each pays" application. */

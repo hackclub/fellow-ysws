@@ -4,6 +4,8 @@ const base64Key = z
   .string()
   .refine((v) => Buffer.from(v, "base64").length === 32, "must be 32 bytes, base64-encoded");
 
+const blankAsUnset = <T extends z.ZodType>(inner: T) => z.preprocess((value) => (value === "" ? undefined : value), inner);
+
 const schema = z
   .object({
     DATABASE_URL: z.string().url(),
@@ -29,6 +31,16 @@ const schema = z
     AIRTABLE_APP_NAME: z.string().optional(),
     /** The table id (tbl…) or name. */
     AIRTABLE_TABLE_NAME: z.string().optional(),
+    /** Read-only token for the unified database (docs/airtable.md). Unset: no newcomer lookups. */
+    UNIFIED_PAT_TOKEN: blankAsUnset(z.string().optional()),
+    /** The unified base id (app…). */
+    UNIFIED_APP_NAME: blankAsUnset(z.string().optional()),
+    /** The unified table id (tbl…) or name. */
+    UNIFIED_TABLE_NAME: blankAsUnset(z.string().optional()),
+    /** The field holding each record's email. It goes into a formula, so no braces. */
+    UNIFIED_EMAIL_FIELD: blankAsUnset(
+      z.string().regex(/^[^{}]+$/, "must be a field name without { or }").default("Email"),
+    ),
     R2_ACCOUNT_ID: z.string().optional(),
     R2_ACCESS_KEY_ID: z.string().optional(),
     R2_SECRET_ACCESS_KEY: z.string().optional(),

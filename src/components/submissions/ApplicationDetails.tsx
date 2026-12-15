@@ -50,8 +50,16 @@ export function PartnerProjectDetails({
   );
 }
 
-/** Read-only view of an application's contents (applicant and admin). */
-export function ApplicationDetails({ app }: { app: ApplicationView }) {
+export const AID_BASIS_LABEL = {
+  automatic: "automatic: someone on the team is new to hack club",
+  self_reported: "self-reported: the founder asked for it",
+} as const;
+
+/**
+ * Read-only view of an application's contents (applicant and admin).
+ * `newcomers` is for reviewers only: the names of the members who were new to Hack Club at submission.
+ */
+export function ApplicationDetails({ app, newcomers }: { app: ApplicationView; newcomers?: string[] }) {
   if (app.kind === "project") {
     const c = app.content as ProjectContent;
     return (
@@ -103,13 +111,35 @@ export function ApplicationDetails({ app }: { app: ApplicationView }) {
       <dd>
         <a href={c.videoUrl} rel="noopener noreferrer" target="_blank">{c.videoUrl}</a>
       </dd>
-      <dt>Why aid</dt>
-      <dd>{c.aidReason}</dd>
+      {app.aidBasis && (
+        <>
+          <dt>Aid</dt>
+          <dd data-testid="aid-basis">{AID_BASIS_LABEL[app.aidBasis]}</dd>
+        </>
+      )}
+      {newcomers && app.aidBasis === "automatic" && (
+        <>
+          <dt>New to Hack Club</dt>
+          <dd data-testid="aid-newcomers">{newcomers.length ? newcomers.join(", ") : "nobody recorded"}</dd>
+        </>
+      )}
+      {c.aidReason && (
+        <>
+          <dt>Why aid</dt>
+          <dd>{c.aidReason}</dd>
+        </>
+      )}
       <dt>Heard from</dt>
       <dd>{c.heardFrom}</dd>
       <dt>Acknowledged</dt>
       <dd>
-        new to hack club ✓ · aid is once only ✓ · video covers team + startup ✓
+        {[
+          c.acknowledgements.newToHackClub && "new to hack club ✓",
+          c.acknowledgements.onceOnly && "aid is once only ✓",
+          "video covers team + startup ✓",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </dd>
       <dt>Submitted</dt>
       <dd>{fmt(app.createdAt)}</dd>

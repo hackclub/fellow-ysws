@@ -20,7 +20,10 @@ export default async function AdminApplication({ params }: PageProps<"/admin/app
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const detail = await getApplicationDetail(id);
   if (!detail) notFound();
-  const { app, applicant, applicantHackatimeId, airtable, banned, decidedBy, firstDecidedAt, firstNote, history, justification, live, members, projects, bannedNames, round2 } = detail;
+  const { app, applicant, applicantHackatimeId, airtable, banned, decidedBy, firstDecidedAt, firstNote, history, justification, live, members, newcomers, projects, bannedNames, round2 } = detail;
+  // Who was new to Hack Club on a version of the application, by name.
+  const newcomerNames = (appId: string) =>
+    (members[appId] ?? []).filter((m) => (newcomers[appId] ?? []).includes(m.userId)).map((m) => m.name);
   const syncs =
     app.kind === "project" && (app.status === "interview" || app.status === "approved" || app.status === "rejected_cut");
   const recordUrl = airtable ? airtableRecordUrl(airtable.recordId) : null;
@@ -134,7 +137,7 @@ export default async function AdminApplication({ params }: PageProps<"/admin/app
       )}
 
       {app.feeMode === "each_pays" && <h3>{applicant.name ?? "(no name)"}&apos;s project (founder)</h3>}
-      <ApplicationDetails app={app} />
+      <ApplicationDetails app={app} newcomers={newcomerNames(app.id)} />
       {app.kind === "project" && <ProjectScreenshot storageKey={(app.content as ProjectContent).screenshotKey} />}
       <TelescreenLink app={app} fallbackId={applicantHackatimeId} />
       <MemberProjects projects={projects[app.id] ?? []} />
@@ -153,7 +156,7 @@ export default async function AdminApplication({ params }: PageProps<"/admin/app
               <div className="stack" style={{ marginTop: 12 }}>
                 {h.note && <p className="notice">note: {h.note}</p>}
                 <TeamMembers members={members[h.id] ?? []} title="Team as submitted" />
-                <ApplicationDetails app={h} />
+                <ApplicationDetails app={h} newcomers={newcomerNames(h.id)} />
                 {h.kind === "project" && <ProjectScreenshot storageKey={(h.content as ProjectContent).screenshotKey} />}
                 <TelescreenLink app={h} fallbackId={applicantHackatimeId} />
                 <MemberProjects projects={projects[h.id] ?? []} />

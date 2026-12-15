@@ -97,9 +97,12 @@ export const docSections: DocSection[] = [
           <span className="card-title">With financial aid</span>
           <ul className="bullets small">
             <li>no project, no fee.</li>
-            <li>just the 1 minute video and why you&apos;re asking.</li>
             <li>for people entirely new to Hack Club with a big idea.</li>
-            <li>you can only ask once.</li>
+            <li>
+              if anyone on your team is new to Hack Club, your whole team gets it automatically. just send the 1 minute
+              video.
+            </li>
+            <li>nobody new on the team? you can still ask: send the video and why you&apos;re asking. you can only ask once.</li>
           </ul>
         </div>
       </div>

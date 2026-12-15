@@ -113,6 +113,50 @@ describe("validateApplication — aid path", () => {
   });
 });
 
+describe("validateApplication — automatic aid", () => {
+  const auto: ApplicationInput = { kind: "aid", videoUrl: aid.videoUrl, heardFrom: aid.heardFrom, ackVideoContents: true };
+
+  it("accepts the video, how they heard and the video acknowledgement alone", () => {
+    const r = validateApplication(auto, { autoAid: true });
+    expect(r.ok && r.value).toEqual({
+      kind: "aid",
+      content: {
+        videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        heardFrom: aid.heardFrom,
+        acknowledgements: { videoContents: true },
+      },
+    });
+  });
+
+  it("drops a reason and extra acknowledgements that were sent anyway", () => {
+    const r = validateApplication(aid, { autoAid: true });
+    expect(r.ok && r.value.content).toEqual({
+      videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      heardFrom: aid.heardFrom,
+      acknowledgements: { videoContents: true },
+    });
+  });
+
+  it.each(["videoUrl", "heardFrom"] as const)("still requires %s", (key) => {
+    const r = validateApplication({ ...auto, [key]: "" }, { autoAid: true });
+    expect(!r.ok && Object.keys(r.errors)).toEqual([key]);
+  });
+
+  it("still requires the video acknowledgement", () => {
+    const r = validateApplication({ ...auto, ackVideoContents: false }, { autoAid: true });
+    expect(!r.ok && Object.keys(r.errors)).toEqual(["ackVideoContents"]);
+  });
+
+  it("is refused without the flag: self-reported aid needs the reason and every acknowledgement", () => {
+    const r = validateApplication(auto);
+    expect(!r.ok && Object.keys(r.errors).sort()).toEqual(["ackNewToHackClub", "ackOnceOnly", "aidReason"]);
+  });
+
+  it("leaves the project path alone", () => {
+    expect(validateApplication(project, { autoAid: true })).toEqual(validateApplication(project));
+  });
+});
+
 describe("normalizeYouTubeUrl", () => {
   it.each([
     ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3"],
@@ -147,6 +191,16 @@ describe("missingItems", () => {
 
   it("counts unchecked acknowledgements on the aid path", () => {
     expect(missingItems({ ...aid, ackOnceOnly: false, ackVideoContents: false })).toEqual(["2 acknowledgements"]);
+  });
+
+  it("asks automatic aid for less", () => {
+    const auto: ApplicationInput = { kind: "aid", videoUrl: aid.videoUrl, heardFrom: aid.heardFrom, ackVideoContents: true };
+    expect(missingItems(auto, { autoAid: true })).toEqual([]);
+    expect(missingItems(auto)).toEqual(["why you're asking for aid", "2 acknowledgements"]);
+    expect(missingItems({ ...auto, videoUrl: "", ackVideoContents: false }, { autoAid: true })).toEqual([
+      "your video link",
+      "one acknowledgement",
+    ]);
   });
 
   it("is empty when complete", () => {

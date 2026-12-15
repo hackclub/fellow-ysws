@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { SECONDS_PER_APPLICANT } from "../lib/hackatime-shared";
 import {
   bigserial,
+  boolean,
   check,
   date,
   index,
@@ -28,8 +29,16 @@ export const users = pgTable("users", {
   hackatimeConnectedAt: timestamp("hackatime_connected_at", { withTimezone: true }),
   /** The user's Hackatime account id, from the latest Hackatime connection. */
   hackatimeIdEnc: text("hackatime_id_enc"),
+  /**
+   * New to Hack Club: no record for their email in the unified database when they were looked up
+   * (src/lib/unified). NULL until a lookup succeeds, which counts as "not new". Set once, never refreshed.
+   */
+  newcomer: boolean("newcomer"),
+  newcomerCheckedAt: timestamp("newcomer_checked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  check("users_newcomer_checked", sql`(${t.newcomer} IS NULL) = (${t.newcomerCheckedAt} IS NULL)`),
+]);
 
 export const sessions = pgTable(
   "sessions",
@@ -53,6 +62,9 @@ export const applicationStatus = pgEnum("application_status", [
   "rejected_malformed",
   "rejected_fraud",
 ]);
+
+/** Why an aid application pays no fee: someone on the team is new to Hack Club, or the founder asked. */
+export const aidBasis = pgEnum("aid_basis", ["automatic", "self_reported"]);
 
 /** One person's share of the fee. A project application credits a positive multiple of it. */
 export const CREDITED_SECONDS = SECONDS_PER_APPLICANT;
@@ -134,6 +146,8 @@ export const applications = pgTable(
       .references(() => users.id),
     kind: applicationKind("kind").notNull(),
     feeMode: feeMode("fee_mode").notNull().default("founder_pays"),
+    /** Aid applications only. `automatic` ones have no aid reason and didn't use the founder's aid request. */
+    aidBasis: aidBasis("aid_basis"),
     status: applicationStatus("status").notNull().default("submitted"),
     /** Form contents; shape depends on `kind` (see src/lib/applications/types.ts). */
     contentEnc: text("content_enc").notNull(),
@@ -186,6 +200,7 @@ export const applications = pgTable(
       sql`(${t.kind} = 'project' AND ${t.creditedSeconds} >= ${sql.raw(String(CREDITED_SECONDS))} AND ${t.creditedSeconds} % ${sql.raw(String(CREDITED_SECONDS))} = 0 AND ${t.hackatimeSecondsSnapshot} >= ${t.creditedSeconds})
         OR (${t.kind} = 'aid' AND ${t.hackatimeSecondsSnapshot} IS NULL AND ${t.creditedSeconds} IS NULL)`,
     ),
+    check("applications_aid_basis_matches_kind", sql`(${t.kind} = 'aid') = (${t.aidBasis} IS NOT NULL)`),
     check(
       "applications_only_rejected_superseded",
       sql`${t.supersededById} IS NULL OR ${t.status} IN ('rejected_malformed', 'rejected_cut', 'rejected_fraud')`,
@@ -211,6 +226,8 @@ export const applicationMembers = pgTable(
     hackatimeIdEnc: text("hackatime_id_enc"),
     airtableRecordId: text("airtable_record_id"),
     airtableSyncedAt: timestamp("airtable_synced_at", { withTimezone: true }),
+    /** Whether this person was known to be new to Hack Club when the application was submitted. */
+    newcomer: boolean("newcomer").notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.applicationId, t.userId] }),
@@ -620,6 +637,10 @@ export const liteParticipants = pgTable("lite_participants", {
     .references(() => users.id, { onDelete: "cascade" }),
   timezone: text("timezone").notNull(),
   joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When they finished or skipped the dashboard tour; null means it still starts by itself. */
+  tourSeenAt: timestamp("tour_seen_at", { withTimezone: true }),
+  /** When they dismissed the getting-started checklist. */
+  checklistDismissedAt: timestamp("checklist_dismissed_at", { withTimezone: true }),
 });
 
 /** A solo project. Its Hackatime project is chosen at creation and never changes. */
@@ -798,5 +819,75 @@ export const liteLedger = pgTable(
     index("lite_ledger_ship_idx").on(t.shipId),
     check("lite_ledger_multiplier_range", sql`${t.multiplier} BETWEEN 100 AND 200`),
     check("lite_ledger_nonneg", sql`${t.hackatimeSeconds} >= 0 AND ${t.lapseSeconds} >= 0 AND ${t.rate} >= 0 AND ${t.coins} >= 0`),
+  ],
+);
+
+// --- Fellows Lite shop: where paid coins are spent. See openspec/changes/lite-city-shop/design.md. ---
+
+/** Something a Lite admin has put on sale. Never deleted: taking it off sale keeps its orders readable. */
+export const liteShopItems = pgTable(
+  "lite_shop_items",
+  {
+    id: uuid("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** A key in the screenshot store, or null for no picture. */
+    imageKey: text("image_key"),
+    /** In hundredths of a coin. */
+    price: integer("price").notNull(),
+    /** Units left; null is unlimited. */
+    stock: integer("stock"),
+    onSale: boolean("on_sale").notNull().default(true),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("lite_shop_items_on_sale_idx").on(t.onSale, t.createdAt),
+    check("lite_shop_items_price_positive", sql`${t.price} > 0`),
+    check("lite_shop_items_stock_nonneg", sql`${t.stock} IS NULL OR ${t.stock} >= 0`),
+  ],
+);
+
+export const liteShopOrderStatus = pgEnum("lite_shop_order_status", ["waiting", "fulfilled", "refunded"]);
+
+/**
+ * One purchase. The item's name and price and the buyer's address are copied in at purchase, so later
+ * edits to the item or a change of address never alter it. A refunded order no longer counts as spent.
+ */
+export const liteShopOrders = pgTable(
+  "lite_shop_orders",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => liteShopItems.id),
+    itemName: text("item_name").notNull(),
+    /** What was paid, in hundredths of a coin. */
+    price: integer("price").notNull(),
+    /** PostalAddress, as Hack Club Auth gave it at checkout. */
+    addressEnc: text("address_enc").notNull(),
+    status: liteShopOrderStatus("status").notNull().default("waiting"),
+    /** Made once per checkout, so confirming twice makes one order. */
+    checkoutToken: text("checkout_token").notNull().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    fulfilledAt: timestamp("fulfilled_at", { withTimezone: true }),
+    fulfilledByUserId: uuid("fulfilled_by_user_id").references(() => users.id),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
+    refundedByUserId: uuid("refunded_by_user_id").references(() => users.id),
+  },
+  (t) => [
+    index("lite_shop_orders_user_idx").on(t.userId, t.createdAt),
+    index("lite_shop_orders_status_idx").on(t.status, t.createdAt),
+    check("lite_shop_orders_price_positive", sql`${t.price} > 0`),
+    check("lite_shop_orders_fulfilled_recorded", sql`(${t.fulfilledAt} IS NULL) = (${t.fulfilledByUserId} IS NULL)`),
+    check("lite_shop_orders_refund_recorded", sql`(${t.status} = 'refunded') = (${t.refundedAt} IS NOT NULL) AND (${t.refundedAt} IS NULL) = (${t.refundedByUserId} IS NULL)`),
+    check("lite_shop_orders_fulfilled_has_date", sql`${t.status} <> 'fulfilled' OR ${t.fulfilledAt} IS NOT NULL`),
+    check("lite_shop_orders_waiting_untouched", sql`${t.status} <> 'waiting' OR ${t.fulfilledAt} IS NULL`),
   ],
 );

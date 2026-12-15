@@ -25,7 +25,15 @@ import {
   type ShipStatus,
 } from "@/lib/applications/shared";
 import { shipFeedRows } from "@/lib/prototypes/admin";
-import { memberProjectsOf, membersOfApplication, namesOf, onDecision, type Member, type MemberProject } from "@/lib/teams/service";
+import {
+  memberProjectsOf,
+  membersOfApplication,
+  namesOf,
+  newcomersOfApplication,
+  onDecision,
+  type Member,
+  type MemberProject,
+} from "@/lib/teams/service";
 
 const KINDS = ["project", "aid", "ship"] as const;
 const STATUSES = ["submitted", "interview", "approved", "rejected_cut", "rejected_malformed", "rejected_fraud"] as const;
@@ -160,6 +168,8 @@ export type ApplicationDetail = {
   history: ApplicationView[];
   /** Team as submitted, keyed by application id (this one and every earlier version). */
   members: Record<string, Member[]>;
+  /** Per version: the user ids of members who were new to Hack Club when it was submitted. */
+  newcomers: Record<string, string[]>;
   /** Partners' own projects on "each pays" applications, keyed like `members`. */
   projects: Record<string, MemberProject[]>;
 };
@@ -211,6 +221,9 @@ export async function getApplicationDetail(id: string): Promise<ApplicationDetai
     ),
     projects: Object.fromEntries(
       await Promise.all([row.id, ...history.map((h) => h.id)].map(async (id) => [id, await memberProjectsOf(id)] as const)),
+    ),
+    newcomers: Object.fromEntries(
+      await Promise.all([row.id, ...history.map((h) => h.id)].map(async (id) => [id, await newcomersOfApplication(id)] as const)),
     ),
   };
 }

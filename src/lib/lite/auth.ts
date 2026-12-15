@@ -6,9 +6,11 @@ import { users } from "@/db/schema";
 import { safeNext, saveFlow, takeFlow } from "@/lib/auth/flow-cookie";
 import { fetchHackClubProfile, hackatime, hackclub } from "@/lib/auth/providers";
 import { createSession, destroySession, getCurrentUser, upsertUser } from "@/lib/auth/session";
-import { encrypt, safeEqual } from "@/lib/crypto";
+import { encrypt, randomToken, safeEqual } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { clearHackatimeToken, fetchHackatimeId, saveHackatimeToken, userHackatimeIdBinding } from "@/lib/hackatime";
+import { shippable } from "./address";
+import { saveCheckout } from "./checkout";
 import { requireLite } from "./config";
 
 // Fellows Lite's own sign-in. It reuses the shared session, cookie and profile helpers, but talks to
@@ -51,6 +53,58 @@ export async function finishLiteSignIn(params: URLSearchParams): Promise<string>
   const { id } = await upsertUser(profile);
   await createSession(id);
   return flow.next;
+}
+
+/** Where a checkout that can't go ahead lands: back in the shop, with a reason to show. */
+const shopNotice = (reason: "denied" | "failed" | "mismatch" | "no-address") => `/shop?checkout=${reason}`;
+
+/**
+ * Starts a shop checkout for one item: a round trip through Hack Club Auth that asks for the
+ * `address` scope, so the buyer confirms against the address Hack Club holds right now. The item id
+ * rides in the flow cookie's `next`. Returns the URL to redirect to.
+ */
+export async function startLiteCheckout(itemId: string): Promise<string> {
+  const user = await getCurrentUser();
+  if (!user) return `/auth/start?next=${encodeURIComponent(`/shop/${itemId}/buy`)}`;
+  const p = liteHackclub();
+  const state = generateState();
+  const verifier = generateCodeVerifier();
+  await saveFlow("lite_shop", { state, verifier, next: itemId });
+  const scopes = [...new Set([...p.scopes, "address"])];
+  return p.client.createAuthorizationURLWithPKCE(p.authorize, state, CodeChallengeMethod.S256, verifier, scopes).toString();
+}
+
+/**
+ * Handles Hack Club Auth's redirect to the one Lite callback address. A checkout and a sign-in both
+ * come back here; the saved flow whose state matches says which it is.
+ */
+export async function finishLiteCallback(params: URLSearchParams): Promise<string> {
+  const checkout = await takeFlow("lite_shop");
+  if (checkout && safeEqual(params.get("state") ?? "", checkout.state)) return finishLiteCheckout(checkout, params);
+  return finishLiteSignIn(params);
+}
+
+async function finishLiteCheckout(flow: { verifier: string; next: string }, params: URLSearchParams): Promise<string> {
+  const itemId = flow.next;
+  const user = await getCurrentUser();
+  if (!user) return `/auth/start?next=${encodeURIComponent("/shop")}`;
+  if (params.get("error")) return shopNotice("denied");
+  const code = params.get("code");
+  if (!code) return shopNotice("failed");
+
+  const p = liteHackclub();
+  let profile;
+  try {
+    const tokens = await p.client.validateAuthorizationCode(p.token, code, flow.verifier);
+    profile = await fetchHackClubProfile(tokens.accessToken());
+  } catch {
+    return shopNotice("failed");
+  }
+  // The address must belong to the person buying, not to whoever else is signed in at Hack Club Auth.
+  if (profile.sub !== user.hcId) return shopNotice("mismatch");
+  if (!shippable(profile.address)) return shopNotice("no-address");
+  await saveCheckout({ userId: user.id, itemId, address: profile.address, token: randomToken(16) });
+  return `/shop/${itemId}/confirm`;
 }
 
 export async function startLiteHackatime(requestedNext: string | null): Promise<string> {

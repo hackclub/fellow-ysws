@@ -64,4 +64,24 @@ describe("parseEnv", () => {
     );
     expect(() => parseEnv({ ...valid, LITE_LAPSE_HOSTS: "https://lapse.hackclub.com/x" })).toThrow(/LITE_LAPSE_HOSTS/);
   });
+
+  it("leaves the unified database lookup off unless it's configured", () => {
+    const unset = { ...valid };
+    for (const k of ["UNIFIED_PAT_TOKEN", "UNIFIED_APP_NAME", "UNIFIED_TABLE_NAME", "UNIFIED_EMAIL_FIELD"]) delete unset[k];
+    const env = parseEnv(unset);
+    expect(env.UNIFIED_PAT_TOKEN).toBeUndefined();
+    expect(env.UNIFIED_APP_NAME).toBeUndefined();
+    expect(env.UNIFIED_TABLE_NAME).toBeUndefined();
+    expect(env.UNIFIED_EMAIL_FIELD).toBe("Email");
+    const blank = parseEnv({ ...valid, UNIFIED_PAT_TOKEN: "", UNIFIED_APP_NAME: "", UNIFIED_TABLE_NAME: "", UNIFIED_EMAIL_FIELD: "" });
+    expect(blank.UNIFIED_PAT_TOKEN).toBeUndefined();
+    expect(blank.UNIFIED_APP_NAME).toBeUndefined();
+    expect(blank.UNIFIED_TABLE_NAME).toBeUndefined();
+    expect(blank.UNIFIED_EMAIL_FIELD).toBe("Email");
+    expect(parseEnv({ ...valid, UNIFIED_EMAIL_FIELD: "Work Email" }).UNIFIED_EMAIL_FIELD).toBe("Work Email");
+  });
+
+  it("refuses a unified email field that could break out of the formula", () => {
+    expect(() => parseEnv({ ...valid, UNIFIED_EMAIL_FIELD: "Email} = '' , {Other" })).toThrow(/UNIFIED_EMAIL_FIELD/);
+  });
 });

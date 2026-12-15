@@ -5,6 +5,8 @@ import { BackgroundOrbs } from "@/components/BackgroundOrbs";
 import { LiteShell } from "@/components/lite/LiteShell";
 import { SiteShell } from "@/components/SiteShell";
 import { getCurrentUser } from "@/lib/auth/session";
+import { env } from "@/lib/env";
+import { liteUrl } from "@/lib/lite/config";
 import "./globals.css";
 
 const serif = Instrument_Serif({
@@ -22,7 +24,7 @@ const script = Pinyon_Script({
 
 export const metadata: Metadata = {
   title: "Hack Club Fellows Fund™",
-  description: "We back teenage hackers like you. Ten weeks, nine online, one in San Francisco.",
+  description: "We back teenage hackers like you. Ten weeks, funded: nine online with a mentor and a cohort, then one in San Francisco pitching investors.",
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
@@ -34,11 +36,13 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         <BackgroundOrbs />
         {lite ? (
-          <LiteShell signedIn={!!user} isAdmin={!!user?.isAdmin}>
+          <LiteShell signedIn={!!user} isAdmin={!!user?.isAdmin} fundUrl={env().APP_URL.replace(/\/$/, "")}>
             {children}
           </LiteShell>
         ) : (
-          <SiteShell isAdmin={!!user?.isAdmin}>{children}</SiteShell>
+          <SiteShell signedIn={!!user} isAdmin={!!user?.isAdmin} liteUrl={liteUrl()}>
+            {children}
+          </SiteShell>
         )}
       </body>
     </html>

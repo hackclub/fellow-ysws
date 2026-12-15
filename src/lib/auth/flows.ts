@@ -10,6 +10,7 @@ import { clearHackatimeToken, fetchHackatimeId, saveHackatimeToken, userHackatim
 import { safeNext, saveFlow, takeFlow } from "./flow-cookie";
 import { fetchHackClubProfile, hackatime, hackclub } from "./providers";
 import { createSession, getCurrentUser, upsertUser } from "./session";
+import { ensureNewcomerChecked } from "@/lib/unified/newcomers";
 
 /** Returns the provider URL to redirect to. */
 export async function startHackClub(next: string | null): Promise<string> {
@@ -33,6 +34,8 @@ export async function finishHackClub(params: URLSearchParams): Promise<string> {
   // The Hack Club access token is not kept anywhere.
   const { id, created } = await upsertUser(profile);
   await createSession(id);
+  // Whether they're new to Hack Club, for automatic financial aid. Never throws or blocks signing in.
+  await ensureNewcomerChecked(id);
   if (created) {
     // First sign-in: queue the welcome DM. Never let it block signing in.
     await enqueue(db(), [{ userId: id, kind: "welcome" }]).catch(() => {});

@@ -1,10 +1,12 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ShipInput } from "@/lib/applications/shared";
 import { safeNext } from "@/lib/auth/flow-cookie";
 import { readHackatimeToken } from "@/lib/hackatime";
 import { liteActionUser } from "@/lib/lite/guards";
+import { dismissChecklist, markTourSeen } from "@/lib/lite/onboarding";
 import { addLapseEntry, deleteLapseEntry, type LapseErrors } from "@/lib/lite/log";
 import { joinLite } from "@/lib/lite/participants";
 import { createProject, setProjectHidden, updateProject, type ProjectErrors } from "@/lib/lite/projects";
@@ -93,4 +95,16 @@ export async function saveLiteShipAction(_prev: LiteShipState, form: FormData): 
   });
   if (!r.ok) return { errors: r.errors };
   redirect(`/projects/${projectId}?ship=${submit ? "submitted" : "saved"}#ship`);
+}
+
+/** Finishing or skipping the dashboard tour. Says nothing back: the tour has already closed on screen. */
+export async function tourSeenAction() {
+  await markTourSeen();
+  // Drops the browser's cached copy of the dashboard, so going back to it doesn't start the tour again.
+  revalidatePath("/dashboard");
+}
+
+export async function dismissChecklistAction() {
+  await dismissChecklist();
+  revalidatePath("/dashboard");
 }
