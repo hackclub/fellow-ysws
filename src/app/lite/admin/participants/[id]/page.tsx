@@ -33,7 +33,7 @@ export default async function LiteParticipantPage({ params, searchParams }: Prop
       )}
       <div className="panel-row">
         <span>Balance</span>
-        <strong data-testid="lite-admin-balance">{formatCoins(earnings.balance)} coins</strong>
+        <strong data-testid="lite-admin-balance">{formatCoins(earnings.balance)} alt coins</strong>
       </div>
       {earnings.projects.map(({ project, pending, paid }) => (
         <section key={project.id} className="stack-sm" aria-label={project.name}>
@@ -48,11 +48,11 @@ export default async function LiteParticipantPage({ params, searchParams }: Prop
                 <thead>
                   <tr>
                     <th>Day</th>
-                    <th>Hackatime</th>
-                    <th>Lapse</th>
+                    <th>Technical</th>
+                    <th>Business</th>
                     <th>Rate</th>
                     <th>Multiplier</th>
-                    <th>Coins</th>
+                    <th>Alt coins</th>
                   </tr>
                 </thead>
                 <tbody>

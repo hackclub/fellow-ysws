@@ -8,9 +8,9 @@ describe("the getting-started checklist", () => {
     const c = checklist(none);
     expect(c.steps.map((s) => [s.id, s.href])).toEqual([
       ["hackatime", "/auth/hackatime/start?next=/dashboard"],
-      ["project", "/projects/new"],
-      ["day", "/hq"],
-      ["ship", "/hq"],
+      ["project", "/hq?at=table&start=1"],
+      ["day", "/hq?at=bench"],
+      ["ship", "/hq?at=table"],
       ["spend", "/shop"],
     ]);
     expect(c).toMatchObject({ done: 0, total: 5, complete: false });

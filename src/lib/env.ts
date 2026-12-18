@@ -20,6 +20,12 @@ const schema = z
         .regex(/^[a-z0-9.-]+(\s*,\s*[a-z0-9.-]+)*$/i, "must be a comma-separated list of hosts")
         .default("lapse.hackclub.com"),
     ),
+    /** Ari's ingest endpoint for the Lite program (docs/ari.md). Unset: ships are not sent anywhere. */
+    LITE_ARI_INGEST_URL: blankAsUnset(z.string().url().optional()),
+    /** Signs what Lite sends to Ari. */
+    LITE_ARI_SIGNING_SECRET: blankAsUnset(z.string().min(16).optional()),
+    /** Verifies what Ari sends to Lite. Unset: the decision webhook is not found. */
+    LITE_ARI_OUTBOUND_SECRET: blankAsUnset(z.string().min(16).optional()),
     HACKCLUB_AUTH_URL: z.string().url().default("https://auth.hackclub.com"),
     HACKATIME_URL: z.string().url().default("https://hackatime.hackclub.com"),
     YOUTUBE_OEMBED_URL: z.string().url().default("https://www.youtube.com/oembed"),
@@ -41,6 +47,8 @@ const schema = z
     UNIFIED_EMAIL_FIELD: blankAsUnset(
       z.string().regex(/^[^{}]+$/, "must be a field name without { or }").default("Email"),
     ),
+    /** The field naming the program a record was shipped to. Unset: the program is never read. */
+    UNIFIED_PROGRAM_FIELD: blankAsUnset(z.string().regex(/^[^{}]+$/, "must be a field name without { or }").optional()),
     R2_ACCOUNT_ID: z.string().optional(),
     R2_ACCESS_KEY_ID: z.string().optional(),
     R2_SECRET_ACCESS_KEY: z.string().optional(),

@@ -26,7 +26,7 @@ async function acceptedTeam(browser: Browser) {
   // Applies on big-project with the mock's default 5h 10m logged.
   await founder.reload();
   await connectHackatime(founder, founderSub);
-  await founder.getByRole("radio", { name: /big-project/ }).check();
+  await founder.getByRole("checkbox", { name: /big-project/ }).check();
   await founder.getByLabel("Code URL").fill("https://github.com/orpheus/big-project");
   await founder.getByLabel("Playable URL").fill("https://big-project.example.com");
   await founder.getByLabel("Description").fill("it plays music from your keyboard");
@@ -63,7 +63,7 @@ async function acceptedTeam(browser: Browser) {
 async function addHours(page: Page, project: string) {
   await page.goto("/submissions");
   const box = page.getByTestId("add-hours");
-  await box.getByRole("radio", { name: new RegExp(project) }).check();
+  await box.getByRole("checkbox", { name: new RegExp(project) }).check();
   await box.getByRole("button", { name: /^(Add|Refresh) my hours$/ }).click();
   await expect(page).toHaveURL(/\?ship=hours/);
 }
@@ -168,6 +168,35 @@ test("an accepted team ships weekly: everyone adds hours, the founder splits, re
   // Ships are permanent.
   const [{ n }] = await query<{ n: number }>("SELECT count(*)::int AS n FROM ships WHERE number IS NOT NULL");
   expect(n).toBe(2);
+});
+
+test("a member adds hours from several Hackatime projects together", async ({ browser }) => {
+  const { partner, founder, partnerSub } = await acceptedTeam(browser);
+  // Their work is spread over two Hackatime projects, neither with 10 hours on its own.
+  await setProjects(partner, partnerSub, [
+    { name: "synth", total_seconds: 7 * H },
+    { name: "synth-api", total_seconds: 6 * H },
+    { name: "homework", total_seconds: 9 * H },
+  ]);
+  await partner.goto("/submissions");
+  await partner.getByRole("link", { name: "Connect Hackatime" }).click();
+  await approveAs(partner, partnerSub);
+  const box = partner.getByTestId("add-hours");
+  await expect(box.getByRole("checkbox")).toHaveCount(3);
+  await box.getByRole("checkbox", { name: /^synth 7h/ }).check();
+  await box.getByRole("checkbox", { name: /synth-api/ }).check();
+  await expect(box.getByTestId("project-total")).toHaveText("2 projects picked: 13h 00m logged.");
+  await box.getByRole("button", { name: "Add my hours" }).click();
+  await expect(partner).toHaveURL(/\?ship=hours/);
+  await expect(partner.getByTestId("my-hours")).toContainText("synth and synth-api: 13h 00m available, 13h 00m in this ship");
+  await expect(partner.getByTestId("my-hours-breakdown")).toHaveText("synth 7h 00m + synth-api 6h 00m.");
+  // Both stay ticked, ready to refresh.
+  await expect(partner.getByTestId("add-hours").getByRole("checkbox", { name: /synth-api/ })).toBeChecked();
+  await expect(partner.getByTestId("add-hours").getByRole("checkbox", { name: /homework/ })).not.toBeChecked();
+
+  // The founder sees the two as one amount to split.
+  await founder.goto("/submissions");
+  await expect(founder.getByTestId("ship-split")).toContainText("synth and synth-api · 13h 00m available");
 });
 
 test("the public docs explain weekly ships", async ({ page }) => {

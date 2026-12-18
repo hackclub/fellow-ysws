@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.E2E_PORT ?? 3471);
 export const LITE_URL = `http://lite.localhost:${PORT}`;
+/** What the e2e run signs Ari's decisions with. Not a real secret. */
+export const ARI_OUTBOUND_SECRET = "whsec_e2e-outbound";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -38,6 +40,7 @@ export default defineConfig({
       UNIFIED_APP_NAME: "appUNIFIED",
       UNIFIED_TABLE_NAME: "tblUNIFIED",
       UNIFIED_EMAIL_FIELD: "Email",
+      UNIFIED_PROGRAM_FIELD: "Program",
       R2_ACCOUNT_ID: "e2e",
       R2_ACCESS_KEY_ID: "e2e-access",
       R2_SECRET_ACCESS_KEY: "e2e-secret",
@@ -50,6 +53,10 @@ export default defineConfig({
       // The sender stays off in e2e (a local .env may turn it on); tests that need it run it directly.
       SLACK_WORKER: "off",
       HACKCLUB_AUTH_EXTRA_SCOPES: "",
+      // Override .env so e2e runs never send a ship to the real Ari. Decisions are signed by e2e/helpers.ts.
+      LITE_ARI_INGEST_URL: `http://localhost:${PORT}/test-oauth/ari/api/ingest/e2e`,
+      LITE_ARI_SIGNING_SECRET: "whsec_e2e-signing",
+      LITE_ARI_OUTBOUND_SECRET: ARI_OUTBOUND_SECRET,
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://fellows:fellows@localhost:5443/fellows_test",
     },
   },

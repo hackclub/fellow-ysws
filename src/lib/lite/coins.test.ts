@@ -68,7 +68,7 @@ describe("formatting and parsing", () => {
 });
 
 describe("shop prices and stock", () => {
-  it("reads a price in coins as hundredths, and refuses zero, negatives and text", () => {
+  it("reads a price in alt coins as hundredths, and refuses zero, negatives and text", () => {
     expect(parsePrice("25")).toBe(2500);
     expect(parsePrice(" 12.5 ")).toBe(1250);
     expect(parsePrice("0.01")).toBe(1);

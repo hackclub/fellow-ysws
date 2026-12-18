@@ -141,12 +141,12 @@ describe("the shop shelves", () => {
 
   it("lists items with a price and a way to buy what the buyer can afford", () => {
     render(<ShopShelf items={[item, { ...item, id: "i2", name: "Hoodie", price: 9000, stock: 3 }]} balance={5000} query="" anyOnSale />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Spend your coins");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Spend your alt coins");
     expect(screen.getByRole("link", { name: "Buy Sticker pack" })).toHaveAttribute("href", "/shop/i1/buy");
     expect(screen.getByText("3 left")).toBeInTheDocument();
     // Too dear: no link, and how many coins are missing.
     expect(screen.queryByRole("link", { name: "Buy Hoodie" })).toBeNull();
-    expect(screen.getByTestId("shop-short")).toHaveTextContent("40.00 more coins needed");
+    expect(screen.getByTestId("shop-short")).toHaveTextContent("40.00 more alt coins needed");
   });
 
   it("marks a sold-out item and offers no way to buy it", () => {

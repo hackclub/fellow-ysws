@@ -13,7 +13,7 @@ import { memberContentBinding, memberHackatimeBinding } from "@/lib/teams/servic
 import { screenshotUrl } from "@/lib/screenshots/store";
 import {
   contributionHackatimeBinding,
-  contributionProjectBinding,
+  contributionProjects,
   shipContentBinding,
   shipJustificationBinding,
 } from "@/lib/prototypes/service";
@@ -195,7 +195,7 @@ export async function syncReviewsToAirtable({ resync = false }: { resync?: boole
           target: { kind: "ship_contribution", shipId: c.shipId, userId: c.userId },
           decidedAt: s.reviewedAt,
           fields: {
-            content: { ...content, hackatimeProject: decrypt<string>(c.projectEnc, contributionProjectBinding(c.shipId, c.userId)) },
+            content: { ...content, hackatimeProject: "", hackatimeProjects: contributionProjects(c).map((p) => ({ name: p.name, seconds: p.loggedSeconds })) },
             screenshotUrl: screenshotUrl(content.screenshotKey),
             pii: decrypt<UserPii>(user.piiEnc, piiBinding(user.id)),
             hackatimeId: decrypt<string>(c.hackatimeIdEnc, contributionHackatimeBinding(c.shipId, c.userId)),

@@ -1,33 +1,35 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
-import { liteDays, liteLapseEntries, liteLedger, liteProjects, liteShipReviews, liteShips } from "@/db/schema";
+import { liteLapseEntries, liteProjects, liteShipReviews, liteShips } from "@/db/schema";
 import type { ShipContent, ShipStatus } from "@/lib/applications/shared";
 import { loadUser } from "@/lib/auth/session";
-import { decrypt, encrypt } from "@/lib/crypto";
-import { claimedBefore } from "@/lib/prototypes/hours";
+import { decrypt } from "@/lib/crypto";
 import { claimsOf } from "@/lib/prototypes/service";
 import { screenshotUrl } from "@/lib/screenshots/store";
 import { telescreenUrl } from "@/lib/telescreen";
+import type { AriDecision } from "./ari";
+import { coveredBy, deliverToAri, payBusinessIfDue, type SendResult } from "./ari-review";
 import { assertLiteAdmin } from "./guards";
 import { lockParticipant, reviewBinding, shipBinding } from "./keys";
 import { lapseView, type LapseView } from "./log";
 import { getParticipant, type Participant } from "./participants";
-import { projectView, type ProjectView } from "./projects";
+import { fundClaimed, projectView, type ProjectView } from "./projects";
 import { loadState, type DayPrice, type LedgerRow, type LiteState } from "./state";
 
 // The Lite admin data layer. Every function asserts admin itself, against the current request's
 // session, so the data stays protected even if a page forgets its own guard.
+// Nothing here decides a ship or pays its technical time: Ari does (see ari-review.ts). What an
+// admin still does is review the business time a ship covers.
 
-export type LiteDecision = "approve" | "needs_changes" | "reject";
+export type LiteDecision = AriDecision;
 type ReviewStatus = Exclude<ShipStatus, "draft">;
 const STATUSES: readonly ReviewStatus[] = ["submitted", "needs_changes", "approved", "rejected"];
 export const isReviewStatus = (v: unknown): v is ReviewStatus => STATUSES.includes(v as ReviewStatus);
 
 const uuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
 const sum = (days: DayPrice[]) => ({
-  seconds: days.reduce((n, d) => n + d.hackatimeSeconds + d.lapseSeconds, 0),
+  seconds: days.reduce((n, d) => n + d.seconds, 0),
   coins: days.reduce((n, d) => n + d.coins, 0),
 });
 
@@ -40,6 +42,20 @@ export type AdminShipRow = {
   submittedAt: Date | null;
   seconds: number;
   coins: number;
+  /** Waiting for a decision and Ari doesn't have it: not sent yet, or refused. */
+  notSent: boolean;
+  /** Covers business time no admin has reviewed yet. */
+  businessToReview: boolean;
+  /** Ari reported something after deciding: a revert, a requeue or a fraud result. */
+  flag: string | null;
+};
+
+/** The business coins of a ship's days that aren't paid, and whether an admin still has to look at them. */
+const businessOf = (ship: typeof liteShips.$inferSelect, days: DayPrice[]) => {
+  const open = (ship.status === "submitted" || ship.status === "approved") && !ship.businessPaidAt;
+  const pending = open ? days.filter((d) => !d.businessPaid).reduce((n, d) => n + d.businessCoins, 0) : 0;
+  const seconds = open ? days.filter((d) => !d.businessPaid).reduce((n, d) => n + d.businessSeconds, 0) : 0;
+  return { pending, toReview: seconds > 0 && !ship.businessReviewedAt };
 };
 
 /** Submitted Lite ships, oldest first. Drafts are never listed, and nothing from Fellows Fund is here. */
@@ -69,13 +85,16 @@ export async function listLiteShips(status?: ReviewStatus): Promise<AdminShipRow
       ownerName: names.get(project.userId)!,
       submittedAt: ship.submittedAt,
       ...sum(days),
+      notSent: ship.status === "submitted" && !ship.ariSentAt,
+      businessToReview: businessOf(ship, days).toReview,
+      flag: ship.ariFlag,
     });
   }
   return out;
 }
 
 export type AdminShipDay = DayPrice & { entries: LapseView[] };
-export type AdminReview = { decision: LiteDecision; message: string | null; justification: string | null; by: string; at: Date };
+export type AdminReview = { decision: LiteDecision; message: string | null; justification: string | null; by: string; source: "admin" | "ari"; at: Date };
 
 export type AdminShipDetail = {
   ship: {
@@ -87,15 +106,22 @@ export type AdminShipDetail = {
     submittedAt: Date | null;
     throughDay: string | null;
   };
+  /** Where the ship stands with Ari, which decides it. */
+  ari: { shipId: string | null; sentAt: Date | null; attempts: number; nextAttemptAt: Date | null; error: string | null; flag: string | null; flagAt: Date | null };
+  /** The technical time the ship asked Ari for, and what Ari approved when that was less. */
+  technical: { claimedSeconds: number | null; approvedSeconds: number | null };
+  /** The business time, reviewed here: paid once Ari has approved the ship and an admin has marked it reviewed. */
+  business: { seconds: number; pending: number; toReview: boolean; reviewedAt: Date | null; reviewedBy: string | null; paidAt: Date | null; canReview: boolean };
   project: ProjectView;
   owner: { id: string; name: string | null; email: string | null; timezone: string };
   /** The days this ship covers (under review) or paid (approved). Empty once it is sent back or rejected. */
   days: AdminShipDay[];
   total: { seconds: number; coins: number };
   reviews: AdminReview[];
-  /** Seconds the owner has claimed in Fellows Fund on the same Hackatime account and project. */
+  /** Seconds the owner has claimed in Fellows Fund on the same Hackatime account and projects. */
   fundClaimedSeconds: number;
-  telescreenUrl: string;
+  /** One Telescreen link for each Hackatime project the Lite project is built in. */
+  telescreen: { project: string; url: string }[];
   otherShips: { id: string; number: number; status: ReviewStatus }[];
 };
 
@@ -121,15 +147,16 @@ export async function getLiteShip(id: string): Promise<AdminShipDetail | null> {
   ]);
   const view = projectView(project);
   const content = decrypt<ShipContent>(ship.contentEnc, shipBinding("content_enc", ship.id));
-  const entries = state.lapse.filter((e) => e.projectId === project.id && e.shipId === id).map(lapseView);
-  const days = state
-    .daysOf(project.id)
-    .filter((d) => d.shipId === id)
-    .map((d) => ({ ...d, entries: entries.filter((e) => e.day === d.day) }));
+  const entries = state.lapse.filter((e) => e.projectId === project.id && e.shipId === id).map((e) => lapseView(e, state.carried.get(e.id) ?? 0));
+  const covered = coveredBy(state, project.id, id);
+  // An entry is listed on the day it was written, or on the last covered day when it was written after them.
+  const rowOf = (day: string) => (covered.some((d) => d.day === day) ? day : covered.at(-1)?.day);
+  const days = covered.map((d) => ({ ...d, entries: entries.filter((e) => rowOf(e.day) === d.day) }));
   const reviewers = new Map<string, string>();
-  for (const r of reviewRows) {
-    if (!reviewers.has(r.decidedByUserId)) reviewers.set(r.decidedByUserId, (await loadUser(r.decidedByUserId))?.name ?? "(no name)");
+  for (const id of [...reviewRows.map((r) => r.decidedByUserId), ship.businessReviewedByUserId]) {
+    if (id && !reviewers.has(id)) reviewers.set(id, (await loadUser(id))?.name ?? "(no name)");
   }
+  const business = businessOf(ship, covered);
   return {
     ship: {
       id: ship.id,
@@ -140,6 +167,25 @@ export async function getLiteShip(id: string): Promise<AdminShipDetail | null> {
       submittedAt: ship.submittedAt,
       throughDay: ship.throughDay,
     },
+    ari: {
+      shipId: ship.ariShipId,
+      sentAt: ship.ariSentAt,
+      attempts: ship.ariAttempts,
+      nextAttemptAt: ship.ariNextAttemptAt,
+      error: ship.ariError,
+      flag: ship.ariFlag,
+      flagAt: ship.ariFlagAt,
+    },
+    technical: { claimedSeconds: ship.claimedTechnicalSeconds, approvedSeconds: ship.approvedTechnicalSeconds },
+    business: {
+      seconds: covered.reduce((n, d) => n + d.businessSeconds, 0),
+      pending: business.pending,
+      toReview: business.toReview,
+      reviewedAt: ship.businessReviewedAt,
+      reviewedBy: ship.businessReviewedByUserId ? reviewers.get(ship.businessReviewedByUserId)! : null,
+      paidAt: ship.businessPaidAt,
+      canReview: canReviewBusiness(ship),
+    },
     project: view,
     owner: { id: project.userId, name: owner?.name ?? null, email: owner?.email ?? null, timezone: participant.timezone },
     days,
@@ -148,11 +194,12 @@ export async function getLiteShip(id: string): Promise<AdminShipDetail | null> {
       decision: r.decision,
       message: r.messageEnc ? decrypt<string>(r.messageEnc, reviewBinding("message_enc", r.id)) : null,
       justification: r.justificationEnc ? decrypt<string>(r.justificationEnc, reviewBinding("justification_enc", r.id)) : null,
-      by: reviewers.get(r.decidedByUserId)!,
+      by: r.decidedByUserId ? reviewers.get(r.decidedByUserId)! : r.reviewerEnc ? decrypt<string>(r.reviewerEnc, reviewBinding("reviewer_enc", r.id)) : "Ari",
+      source: r.source,
       at: r.decidedAt,
     })),
-    fundClaimedSeconds: claimedBefore(claims, view.hackatimeId, view.hackatimeProject),
-    telescreenUrl: telescreenUrl(view.hackatimeId, view.hackatimeProject),
+    fundClaimedSeconds: fundClaimed(claims, view),
+    telescreen: view.hackatimeProjects.map((name) => ({ project: name, url: telescreenUrl(view.hackatimeId, name) })),
     otherShips: siblings
       .filter((s) => s.id !== id)
       .sort((a, b) => a.number! - b.number!)
@@ -160,115 +207,66 @@ export async function getLiteShip(id: string): Promise<AdminShipDetail | null> {
   };
 }
 
-export type DecideErrors = Partial<Record<"message" | "justification" | "form", string>>;
-export type DecideResult = { ok: true; status: ReviewStatus; coins: number } | { ok: false; errors: DecideErrors };
+/** Business time can be reviewed, and its entries struck, until it is paid: while Ari is deciding, and after Ari approved. */
+const canReviewBusiness = (ship: { status: string; businessPaidAt: Date | null }) => (ship.status === "submitted" || ship.status === "approved") && !ship.businessPaidAt;
 
-const STATUS_FOR: Record<LiteDecision, ReviewStatus> = { approve: "approved", needs_changes: "needs_changes", reject: "rejected" };
+export type BusinessReviewResult = { ok: true; coins: number } | { ok: false; error: string };
 
 /**
- * Decides a submitted ship, once. Approving pays every covered day into the ledger in the same
- * transaction as the status change, so a ship is never approved without its payout or paid without
- * being approved. Needs-changes and reject release the covered days so a later ship can cover them.
+ * Marks a ship's business time as reviewed. That is one of the two things its business coins wait
+ * for; the other is Ari approving the ship. When Ari already has, the coins are paid here, in the
+ * same transaction; otherwise they are paid the moment Ari's approval is applied.
  */
-export async function decideLiteShip(
-  shipId: string,
-  decision: LiteDecision,
-  message: string,
-  justification: string,
-  now: Date = new Date(),
-): Promise<DecideResult> {
+export async function markBusinessReviewed(shipId: string, now: Date = new Date()): Promise<BusinessReviewResult> {
   const admin = await assertLiteAdmin();
-  const note = message.trim();
-  const reason = justification.trim();
-  if (decision === "approve" && !reason) return { ok: false, errors: { justification: "say why this ship is approved (internal, never shown)" } };
-  if (decision === "needs_changes" && !note) return { ok: false, errors: { message: "tell them what to change" } };
-  if (decision === "reject" && !note) return { ok: false, errors: { message: "tell them why it's rejected" } };
-  if (note.length > 4000 || reason.length > 4000) return { ok: false, errors: { form: "keep notes under 4000 characters" } };
-  if (!uuid(shipId)) return { ok: false, errors: { form: "ship not found" } };
-
+  if (!uuid(shipId)) return { ok: false, error: "ship not found" };
   const [row] = await db()
-    .select({ ship: liteShips, project: liteProjects })
+    .select({ userId: liteProjects.userId })
     .from(liteShips)
     .innerJoin(liteProjects, eq(liteProjects.id, liteShips.projectId))
     .where(eq(liteShips.id, shipId))
     .limit(1);
-  const participant = row ? await getParticipant(row.project.userId) : null;
-  if (!row || !participant) return { ok: false, errors: { form: "ship not found" } };
-
-  return db().transaction(async (tx): Promise<DecideResult> => {
+  const participant = row ? await getParticipant(row.userId) : null;
+  if (!row || !participant) return { ok: false, error: "ship not found" };
+  return db().transaction(async (tx): Promise<BusinessReviewResult> => {
     await lockParticipant(tx, participant.userId);
-    const status = STATUS_FOR[decision];
-    const decided = await tx
-      .update(liteShips)
-      .set({
-        status,
-        decidedAt: now,
-        decidedByUserId: admin.id,
-        updatedAt: now,
-        messageEnc: decision === "approve" ? null : encrypt(note, shipBinding("message_enc", shipId)),
-        justificationEnc: decision === "approve" ? encrypt(reason, shipBinding("justification_enc", shipId)) : null,
-      })
-      .where(and(eq(liteShips.id, shipId), eq(liteShips.status, "submitted")))
-      .returning({ id: liteShips.id });
-    if (!decided.length) return { ok: false, errors: { form: "this ship was already decided" } };
-
-    let coins = 0;
-    if (decision === "approve") {
-      // Priced now, after any strikes, from the same pure functions the participant sees.
-      const state = await loadState(tx, participant, now);
-      const days = state.daysOf(row.project.id).filter((d) => d.shipId === shipId && !d.paid);
-      if (days.length) {
-        await tx.insert(liteLedger).values(
-          days.map((d) => ({
-            userId: participant.userId,
-            projectId: row.project.id,
-            shipId,
-            day: d.day,
-            hackatimeSeconds: d.hackatimeSeconds,
-            lapseSeconds: d.lapseSeconds,
-            rate: d.rate,
-            multiplier: d.multiplier,
-            coins: d.coins,
-            createdAt: now,
-          })),
-        );
-      }
-      coins = days.reduce((n, d) => n + d.coins, 0);
-    } else {
-      await tx.update(liteDays).set({ shipId: null }).where(eq(liteDays.shipId, shipId));
-      await tx.update(liteLapseEntries).set({ shipId: null }).where(eq(liteLapseEntries.shipId, shipId));
-    }
-    const reviewId = randomUUID();
-    await tx.insert(liteShipReviews).values({
-      id: reviewId,
-      shipId,
-      decision,
-      messageEnc: note ? encrypt(note, reviewBinding("message_enc", reviewId)) : null,
-      justificationEnc: reason ? encrypt(reason, reviewBinding("justification_enc", reviewId)) : null,
-      decidedByUserId: admin.id,
-      decidedAt: now,
-    });
-    return { ok: true, status, coins };
+    const [ship] = await tx.select().from(liteShips).where(eq(liteShips.id, shipId)).limit(1);
+    if (!ship || !canReviewBusiness(ship)) return { ok: false, error: "this ship's business time can't be reviewed: it was sent back, rejected or already paid" };
+    await tx.update(liteShips).set({ businessReviewedAt: now, businessReviewedByUserId: admin.id, updatedAt: now }).where(eq(liteShips.id, shipId));
+    return { ok: true, coins: await payBusinessIfDue(tx, participant, shipId, now) };
   });
 }
 
+/** Sends a ship that is under review to Ari again, whatever the outbox last recorded. Ari answers a ship it already holds with that ship's id. */
+export async function resendToAri(shipId: string, now: Date = new Date()): Promise<SendResult> {
+  await assertLiteAdmin();
+  if (!uuid(shipId)) return "skipped";
+  const reset = await db()
+    .update(liteShips)
+    .set({ ariSentAt: null, ariAttempts: 0, ariError: null, ariNextAttemptAt: now })
+    .where(and(eq(liteShips.id, shipId), eq(liteShips.status, "submitted")))
+    .returning({ id: liteShips.id });
+  return reset.length ? deliverToAri(shipId, now) : "skipped";
+}
+
 /**
- * Strikes (or restores) a Lapse entry in a ship that is still under review. A struck entry pays
- * nothing and doesn't count toward a productive day, so the ship's days are re-priced without it.
+ * Strikes (or restores) a business journal entry of a ship whose business time isn't paid yet. The
+ * time a struck entry carries pays nothing and doesn't count toward a productive day, so the ship's
+ * unpaid parts are re-priced without it. Technical entries aren't struck here: Ari reviews that time.
  */
 export async function strikeLapseEntry(entryId: string, struck: boolean, now: Date = new Date()): Promise<boolean> {
   const admin = await assertLiteAdmin();
   if (!uuid(entryId)) return false;
   const [entry] = await db().select().from(liteLapseEntries).where(eq(liteLapseEntries.id, entryId)).limit(1);
-  if (!entry?.shipId) return false;
+  if (!entry?.shipId || entry.kind !== "business") return false;
   return db().transaction(async (tx) => {
     await lockParticipant(tx, entry.userId);
-    const [ship] = await tx.select({ status: liteShips.status }).from(liteShips).where(eq(liteShips.id, entry.shipId!)).limit(1);
-    if (ship?.status !== "submitted") return false;
+    const [ship] = await tx.select({ status: liteShips.status, businessPaidAt: liteShips.businessPaidAt }).from(liteShips).where(eq(liteShips.id, entry.shipId!)).limit(1);
+    if (!ship || !canReviewBusiness(ship)) return false;
     const updated = await tx
       .update(liteLapseEntries)
       .set(struck ? { struckAt: now, struckByUserId: admin.id } : { struckAt: null, struckByUserId: null })
-      .where(and(eq(liteLapseEntries.id, entryId), eq(liteLapseEntries.shipId, entry.shipId!)))
+      .where(and(eq(liteLapseEntries.id, entryId), eq(liteLapseEntries.shipId, entry.shipId!), eq(liteLapseEntries.kind, "business")))
       .returning({ id: liteLapseEntries.id });
     return updated.length > 0;
   });

@@ -127,6 +127,48 @@
       "when": 1797338156456,
       "tag": "0017_lite_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797528273912,
+      "tag": "0018_lite_hq_garage",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797529439975,
+      "tag": "0019_lite_project_likes",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797542157836,
+      "tag": "0020_lite_journal",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797608062114,
+      "tag": "0021_lite_shop_order_quantity",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797611167716,
+      "tag": "0022_lite_ari_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797617870226,
+      "tag": "0023_apply_before_sign_in",
+      "breakpoints": true
     }
   ]
 }

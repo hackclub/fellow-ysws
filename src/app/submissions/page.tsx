@@ -1,5 +1,6 @@
 import { screenshotUrl } from "@/lib/screenshots/store";
 import Link from "next/link";
+import { ClearApplyDraft } from "@/components/apply/ClearApplyDraft";
 import { PortalHero } from "@/components/portal/PortalHero";
 import { LeaveButton } from "@/components/submissions/LeaveButton";
 import { ProgramSection } from "@/components/submissions/ProgramSection";
@@ -56,6 +57,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
 
   return (
     <main>
+      <ClearApplyDraft />
       <PortalHero name={firstName(user.name)} kind={app?.kind ?? null} role={partner ? "partner" : "founder"} />
 
       <div className="container page portal-body">

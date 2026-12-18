@@ -1,11 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checklist } from "@/lib/lite/checklist";
-import { PLACES, TOUR_ORDER } from "@/lib/lite/city/places";
 import { Checklist } from "./Checklist";
 import { FrameContext } from "./city/frame";
 import { Coin } from "./Coin";
-import { PlaceLinks, Tour, TourProvider, TourReplay } from "./Tour";
+import { PlaceLinks } from "./Tour";
 import { COVER_FADE_MS, COVER_MAX_MS, TransitionCover, useEnterPlace } from "./TransitionCover";
 
 const nav = vi.hoisted(() => ({ pathname: "/dashboard", push: vi.fn(), prefetch: vi.fn() }));
@@ -19,118 +18,7 @@ afterEach(() => {
   nav.pathname = "/dashboard";
 });
 
-describe("the tour's words", () => {
-  it("visits HQ, facebook, amazon and YC in that order, with something to say about each", () => {
-    expect(TOUR_ORDER).toEqual(["hq", "facebook", "amazon", "yc"]);
-    for (const place of PLACES) expect(place.tour.length).toBeGreaterThan(40);
-    expect(PLACES.find((p) => p.id === "hq")!.tour).toMatch(/start a project/i);
-    expect(PLACES.find((p) => p.id === "yc")!.tour).toMatch(/isn't open yet/);
-  });
-});
-
-function dashboard(initialOpen = true) {
-  return render(
-    <TourProvider initialOpen={initialOpen}>
-      <Tour />
-      <PlaceLinks />
-      <TourReplay />
-    </TourProvider>,
-  );
-}
-const count = () => screen.getByTestId("tour-count").textContent;
-const marked = () => [...document.querySelectorAll(".dash-link.touring")].map((el) => el.getAttribute("data-place"));
-
-describe("Tour", () => {
-  it("opens on HQ for a first visit, takes focus, and marks the HQ link", () => {
-    dashboard();
-    const tour = screen.getByRole("dialog", { name: "Tour of the city" });
-    expect(tour).toHaveFocus();
-    expect(tour).toHaveAttribute("aria-modal", "true");
-    // Everything else is dimmed while it runs.
-    expect(screen.getByTestId("tour-dim")).toHaveAttribute("aria-hidden", "true");
-    expect(count()).toBe("1 of 4");
-    expect(screen.getByTestId("tour-text")).toHaveTextContent(/Start a project here/);
-    expect(marked()).toEqual(["hq"]);
-    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-  });
-
-  it("keeps Tab inside the tour, so the dimmed page can't be reached", () => {
-    dashboard();
-    const next = screen.getByRole("button", { name: "Next" });
-    const skip = screen.getByRole("button", { name: "Skip the tour" });
-    skip.focus();
-    fireEvent.keyDown(window, { key: "Tab" });
-    expect(next).toHaveFocus();
-    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
-    expect(skip).toHaveFocus();
-  });
-
-  it("doesn't open for someone who has seen it", () => {
-    dashboard(false);
-    expect(screen.queryByTestId("lite-tour")).toBeNull();
-    expect(screen.queryByTestId("tour-dim")).toBeNull();
-    expect(marked()).toEqual([]);
-  });
-
-  it("goes forward and back, marking each place in turn", () => {
-    dashboard();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(count()).toBe("2 of 4");
-    expect(marked()).toEqual(["facebook"]);
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(count()).toBe("3 of 4");
-    expect(marked()).toEqual(["amazon"]);
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(count()).toBe("2 of 4");
-    expect(actions.tourSeenAction).not.toHaveBeenCalled();
-  });
-
-  it("announces each step's words politely", () => {
-    dashboard();
-    expect(screen.getByTestId("tour-text").closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
-  });
-
-  it("can be skipped on any step: it closes at once, is recorded as seen, and focus goes back to the page", () => {
-    dashboard();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    fireEvent.click(screen.getByRole("button", { name: "Skip the tour" }));
-    expect(screen.queryByTestId("lite-tour")).toBeNull();
-    expect(actions.tourSeenAction).toHaveBeenCalledOnce();
-    expect(screen.getByRole("button", { name: "Take the tour again" })).toHaveFocus();
-    expect(marked()).toEqual([]);
-  });
-
-  it("is skipped by Escape", () => {
-    dashboard();
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByTestId("lite-tour")).toBeNull();
-    expect(actions.tourSeenAction).toHaveBeenCalledOnce();
-  });
-
-  it("ends on YC, offering to start a project or just finish, and either counts as seen", () => {
-    dashboard();
-    for (let n = 0; n < 3; n++) fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(count()).toBe("4 of 4");
-    expect(screen.getByTestId("lite-tour")).toHaveTextContent("opening soon");
-    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
-    const start = screen.getByRole("link", { name: "Start a project" });
-    expect(start).toHaveAttribute("href", "/projects/new");
-    fireEvent.click(start);
-    expect(actions.tourSeenAction).toHaveBeenCalledOnce();
-
-    dashboard();
-    for (let n = 0; n < 3; n++) fireEvent.click(screen.getAllByRole("button", { name: "Next" })[0]);
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(actions.tourSeenAction).toHaveBeenCalledTimes(2);
-  });
-
-  it("can be replayed from the start", () => {
-    dashboard(false);
-    fireEvent.click(screen.getByRole("button", { name: "Take the tour again" }));
-    expect(count()).toBe("1 of 4");
-    expect(screen.getByRole("button", { name: "Take the tour again" })).toBeDisabled();
-  });
-});
+// The guided tour has its own tests: tour.test.tsx, and src/lib/lite/tour.test.ts for its rules.
 
 describe("PlaceLinks", () => {
   it("are ordinary links on the plain view, with YC announced as unavailable", () => {
@@ -170,10 +58,10 @@ describe("Checklist", () => {
     expect(screen.getByTestId("checklist-count")).toHaveTextContent("0 of 5");
     expect(screen.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Connect Hackatime", "/auth/hackatime/start?next=/dashboard"],
-      ["Create a project", "/projects/new"],
-      ["Log a 30-minute day", "/hq"],
-      ["Ship it", "/hq"],
-      ["Spend your coins", "/shop"],
+      ["Create a project", "/hq?at=table&start=1"],
+      ["Log a 30-minute day", "/hq?at=bench"],
+      ["Ship it", "/hq?at=table"],
+      ["Spend your alt coins", "/shop"],
     ]);
   });
 
@@ -190,11 +78,12 @@ describe("Checklist", () => {
 });
 
 describe("Coin", () => {
-  it("carries a dollar sign and is hidden from assistive technology", () => {
+  it("shows the portrait on both faces, with no text, and is hidden from assistive technology", () => {
     render(<Coin />);
     const coin = screen.getByTestId("coin");
     expect(coin).toHaveAttribute("aria-hidden", "true");
-    expect(coin).toHaveTextContent("$");
+    expect(coin.textContent).toBe("");
+    expect(coin.querySelectorAll(".coin-face")).toHaveLength(2);
     expect(coin).toHaveClass("coin-small");
   });
 

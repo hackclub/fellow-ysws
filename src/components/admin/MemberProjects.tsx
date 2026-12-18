@@ -1,6 +1,7 @@
 import { ProjectScreenshot } from "@/components/admin/ProjectScreenshot";
 import { TelescreenButton } from "@/components/admin/TelescreenLink";
 import { PartnerProjectDetails } from "@/components/submissions/ApplicationDetails";
+import { hackatimeProjectNames } from "@/lib/applications/shared";
 import type { MemberProject } from "@/lib/teams/service";
 
 /** Each partner's own project on an "each pays" application, with its own Telescreen link. */
@@ -17,7 +18,7 @@ export function MemberProjects({ projects }: { projects: MemberProject[] }) {
             creditedSeconds={p.creditedSeconds}
           />
           <ProjectScreenshot storageKey={p.content.screenshotKey} />
-          <TelescreenButton id={p.hackatimeId} project={p.content.hackatimeProject} />
+          <TelescreenButton id={p.hackatimeId} project={hackatimeProjectNames(p.content)} />
         </section>
       ))}
     </>

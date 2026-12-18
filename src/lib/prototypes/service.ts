@@ -17,11 +17,13 @@ import {
   type ShipStatus,
 } from "@/lib/applications/shared";
 import { fetchHackatimeId, fetchProjects, HackatimeUnavailableError } from "@/lib/hackatime";
+import { listProjectNames, MAX_PICKED_PROJECTS, pickedNames } from "@/lib/hackatime-shared";
 import { lockUser, type Tx } from "@/lib/locks";
 import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
 import { SCREENSHOT_REQUIRED } from "@/lib/screenshots/upload";
 import { memberContentBinding, memberHackatimeBinding } from "@/lib/teams/service";
-import { availableSeconds, claimedBefore, minimumSeconds, type Claim } from "./hours";
+import { hackatimePicks } from "@/lib/applications/shared";
+import { availableSeconds, claimedBefore, minimumSeconds, shareOut, totalsOf, type Claim, type ProjectHours } from "./hours";
 
 // An accepted team's ships (openspec/changes/weekly-ships). The founder writes each ship; every
 // member adds their own Hackatime hours; the founder splits them. Submitted ships are permanent
@@ -48,6 +50,27 @@ export const contributionHackatimeBinding = (shipId: string, userId: string) => 
   column: "hackatime_id_enc",
   rowId: `${shipId}:${userId}`,
 });
+
+/**
+ * The Hackatime projects in a member's part of a ship, each with its own hours. A part with one
+ * project stores just its name, and the row's numbers are that project's.
+ */
+export function contributionProjects(c: ContributionRow): ProjectHours[] {
+  const stored = decrypt<string | ProjectHours[]>(c.projectEnc, contributionProjectBinding(c.shipId, c.userId));
+  if (typeof stored !== "string") return stored;
+  return [{ name: stored, loggedSeconds: c.loggedSeconds, claimedSeconds: c.claimedSeconds, putInSeconds: c.putInSeconds }];
+}
+
+/** What a contribution row holds for these projects: the names and each one's hours, and the totals. */
+function contributionValues(shipId: string, userId: string, projects: ProjectHours[]) {
+  const totals = totalsOf(projects);
+  return {
+    projectEnc: encrypt(projects.length === 1 ? projects[0].name : projects, contributionProjectBinding(shipId, userId)),
+    loggedSeconds: totals.loggedSeconds,
+    claimedSeconds: projects.length === 1 ? projects[0].claimedSeconds : totals.claimedSeconds,
+    putInSeconds: totals.putInSeconds,
+  };
+}
 export const reviewMessageBinding = (id: string) => ({ table: "ship_reviews", column: "message_enc", rowId: id });
 export const reviewJustificationBinding = (id: string) => ({ table: "ship_reviews", column: "justification_enc", rowId: id });
 
@@ -141,30 +164,21 @@ export async function claimsOf(conn: Conn, userId: string): Promise<Claim[]> {
       .where(and(eq(shipContributions.userId, userId), eq(ships.status, "approved"))),
   ]);
   return [
-    ...apps.map(
-      (a): Claim => ({
-        hackatimeId: a.hackatimeIdEnc ? decrypt<string>(a.hackatimeIdEnc, hackatimeIdBinding(a.id)) : null,
-        project: decrypt<ProjectContent>(a.contentEnc, contentBinding(a.id)).hackatimeProject,
-        seconds: a.hackatimeSecondsSnapshot ?? 0,
-        source: "application",
-      }),
-    ),
-    ...partnerRows.map(
-      ({ member: m }): Claim => ({
-        hackatimeId: m.hackatimeIdEnc ? decrypt<string>(m.hackatimeIdEnc, memberHackatimeBinding(m.applicationId, m.userId)) : null,
-        project: decrypt<PartnerProjectContent>(m.contentEnc!, memberContentBinding(m.applicationId, m.userId)).hackatimeProject,
-        seconds: m.hackatimeSecondsSnapshot ?? 0,
-        source: "partner_fee",
-      }),
-    ),
-    ...shipRows.map(
-      ({ c }): Claim => ({
-        hackatimeId: decrypt<string>(c.hackatimeIdEnc, contributionHackatimeBinding(c.shipId, c.userId)),
-        project: decrypt<string>(c.projectEnc, contributionProjectBinding(c.shipId, c.userId)),
-        seconds: c.putInSeconds,
-        source: "ship",
-      }),
-    ),
+    // One claim for each Hackatime project picked, so none of them can be counted again.
+    ...apps.flatMap((a) => {
+      const hackatimeId = a.hackatimeIdEnc ? decrypt<string>(a.hackatimeIdEnc, hackatimeIdBinding(a.id)) : null;
+      const content = decrypt<ProjectContent>(a.contentEnc, contentBinding(a.id));
+      return hackatimePicks(content, a.hackatimeSecondsSnapshot ?? 0).map((p): Claim => ({ hackatimeId, project: p.name, seconds: p.seconds, source: "application" }));
+    }),
+    ...partnerRows.flatMap(({ member: m }) => {
+      const hackatimeId = m.hackatimeIdEnc ? decrypt<string>(m.hackatimeIdEnc, memberHackatimeBinding(m.applicationId, m.userId)) : null;
+      const content = decrypt<PartnerProjectContent>(m.contentEnc!, memberContentBinding(m.applicationId, m.userId));
+      return hackatimePicks(content, m.hackatimeSecondsSnapshot ?? 0).map((p): Claim => ({ hackatimeId, project: p.name, seconds: p.seconds, source: "partner_fee" }));
+    }),
+    ...shipRows.flatMap(({ c }) => {
+      const hackatimeId = decrypt<string>(c.hackatimeIdEnc, contributionHackatimeBinding(c.shipId, c.userId));
+      return contributionProjects(c).map((p): Claim => ({ hackatimeId, project: p.name, seconds: p.putInSeconds, source: "ship" }));
+    }),
   ];
 }
 
@@ -173,7 +187,10 @@ export async function claimsOf(conn: Conn, userId: string): Promise<Claim[]> {
 export type ContributionView = {
   userId: string;
   name: string;
+  /** The Hackatime project, or all of them in a sentence ("a, b and c") when several were put in. */
   project: string;
+  /** Each Hackatime project put in, with its own hours. `availableSeconds` follows the same rule as the total. */
+  projects: (ProjectHours & { availableSeconds: number })[];
   hackatimeId: string;
   loggedSeconds: number;
   /** Claimed when this ship's hours were read (frozen at submit). */
@@ -200,15 +217,16 @@ export type ShipView = {
   totalSeconds: number;
 };
 
-function contributionView(c: ContributionRow, name: string, available: number): ContributionView {
+function contributionView(c: ContributionRow, name: string, projects: ContributionView["projects"]): ContributionView {
   return {
     userId: c.userId,
     name,
-    project: decrypt<string>(c.projectEnc, contributionProjectBinding(c.shipId, c.userId)),
+    project: listProjectNames(projects.map((p) => p.name)),
+    projects,
     hackatimeId: decrypt<string>(c.hackatimeIdEnc, contributionHackatimeBinding(c.shipId, c.userId)),
     loggedSeconds: c.loggedSeconds,
     claimedSeconds: c.claimedSeconds,
-    availableSeconds: available,
+    availableSeconds: projects.reduce((sum, p) => sum + p.availableSeconds, 0),
     putInSeconds: c.putInSeconds,
     readAt: c.readAt,
     airtable: c.airtableRecordId && c.airtableSyncedAt ? { recordId: c.airtableRecordId, syncedAt: c.airtableSyncedAt } : null,
@@ -228,13 +246,14 @@ export async function shipViews(conn: Conn, rows: ShipRow[], names: Map<string, 
   for (const r of rows) {
     const cs: ContributionView[] = [];
     for (const c of contributions.filter((x) => x.shipId === r.id)) {
-      let available = availableSeconds(c.loggedSeconds, c.claimedSeconds);
-      if (OPEN.includes(r.status)) {
-        const id = decrypt<string>(c.hackatimeIdEnc, contributionHackatimeBinding(c.shipId, c.userId));
-        const project = decrypt<string>(c.projectEnc, contributionProjectBinding(c.shipId, c.userId));
-        available = availableSeconds(c.loggedSeconds, claimedBefore(await claims(c.userId), id, project));
-      }
-      cs.push(contributionView(c, names.get(c.userId) ?? "(no name)", available));
+      const open = OPEN.includes(r.status);
+      const id = decrypt<string>(c.hackatimeIdEnc, contributionHackatimeBinding(c.shipId, c.userId));
+      const mine = open ? await claims(c.userId) : [];
+      const projects = contributionProjects(c).map((p) => ({
+        ...p,
+        availableSeconds: availableSeconds(p.loggedSeconds, open ? claimedBefore(mine, id, p.name) : p.claimedSeconds),
+      }));
+      cs.push(contributionView(c, names.get(c.userId) ?? "(no name)", projects));
     }
     cs.sort((a, b) => a.name.localeCompare(b.name));
     out.push({
@@ -366,14 +385,21 @@ async function workingShip(tx: Tx, applicationId: string): Promise<ShipRow> {
   return row;
 }
 
-async function readHackatime(token: string | null, project: string): Promise<{ ok: true; logged: number; hackatimeId: string } | { ok: false; errors: ShipErrors }> {
+/** Reads what's logged on each of these Hackatime projects, by name. All of them have to be the person's own. */
+async function readHackatime(token: string | null, names: string[]): Promise<{ ok: true; logged: Map<string, number>; hackatimeId: string } | { ok: false; errors: ShipErrors }> {
   if (!token) return { ok: false, errors: { hackatimeProject: "reconnect hackatime so we can confirm your hours, then try again" } };
   try {
     const [projects, id] = await Promise.all([fetchProjects(token), fetchHackatimeId(token)]);
-    const match = projects.find((p) => p.name.trim() !== "" && p.name === project);
-    if (!match) return { ok: false, errors: { hackatimeProject: "that project isn't one of your hackatime projects" } };
+    const logged = new Map<string, number>();
+    for (const name of names) {
+      const match = projects.find((p) => p.name.trim() !== "" && p.name === name);
+      if (!match) {
+        return { ok: false, errors: { hackatimeProject: names.length === 1 ? "that project isn't one of your hackatime projects" : `${name} isn't one of your hackatime projects` } };
+      }
+      logged.set(name, match.totalSeconds);
+    }
     if (!id) return { ok: false, errors: { hackatimeProject: "we couldn't read your hackatime account. reconnect hackatime, then try again" } };
-    return { ok: true, logged: match.totalSeconds, hackatimeId: id };
+    return { ok: true, logged, hackatimeId: id };
   } catch (e) {
     if (e instanceof HackatimeUnavailableError) return { ok: false, errors: { hackatimeProject: e.message.toLowerCase() } };
     throw e;
@@ -384,14 +410,16 @@ export type AddHoursResult = { ok: true; availableSeconds: number } | { ok: fals
 
 /**
  * Adds (or refreshes) this member's hours on the team's working ship, from their own Hackatime.
+ * They can put in one Hackatime project or several, and the hours on them are added together.
  * Runs in the member's own request, because only their token can confirm their hours.
  */
-export async function addMyHours(user: { id: string }, project: string, token: string | null): Promise<AddHoursResult> {
+export async function addMyHours(user: { id: string }, picked: string | string[], token: string | null): Promise<AddHoursResult> {
   const pre = await writableTeam(db(), user.id, false);
   if (typeof pre === "string") return refused(pre);
-  const name = project.trim();
-  if (!name) return { ok: false, errors: { hackatimeProject: "pick a hackatime project" } };
-  const read = await readHackatime(token, name);
+  const names = pickedNames(typeof picked === "string" ? [picked] : picked);
+  if (!names.length) return { ok: false, errors: { hackatimeProject: "pick a hackatime project" } };
+  if (names.length > MAX_PICKED_PROJECTS) return { ok: false, errors: { hackatimeProject: `pick up to ${MAX_PICKED_PROJECTS} hackatime projects` } };
+  const read = await readHackatime(token, names);
   if (!read.ok) return read;
   return db().transaction(async (tx) => {
     await lockUser(tx, user.id);
@@ -399,8 +427,9 @@ export async function addMyHours(user: { id: string }, project: string, token: s
     if (typeof team === "string") return refused(team);
     await tx.select({ id: applications.id }).from(applications).where(eq(applications.id, team.app.id)).for("update");
     const ship = await workingShip(tx, team.app.id);
-    const claimed = claimedBefore(await claimsOf(tx, user.id), read.hackatimeId, name);
-    const available = availableSeconds(read.logged, claimed);
+    const claims = await claimsOf(tx, user.id);
+    const current = names.map((name) => ({ name, loggedSeconds: read.logged.get(name)!, claimedSeconds: claimedBefore(claims, read.hackatimeId, name) }));
+    const available = current.reduce((sum, p) => sum + availableSeconds(p.loggedSeconds, p.claimedSeconds), 0);
     const [existing] = await tx
       .select()
       .from(shipContributions)
@@ -409,11 +438,8 @@ export async function addMyHours(user: { id: string }, project: string, token: s
     // founder's amount, lowered if it's now above what's available.
     const putIn = existing ? Math.min(existing.putInSeconds, available) : available;
     const values = {
-      projectEnc: encrypt(name, contributionProjectBinding(ship.id, user.id)),
+      ...contributionValues(ship.id, user.id, shareOut(current, putIn)),
       hackatimeIdEnc: encrypt(read.hackatimeId, contributionHackatimeBinding(ship.id, user.id)),
-      loggedSeconds: read.logged,
-      claimedSeconds: claimed,
-      putInSeconds: putIn,
       readAt: new Date(),
     };
     if (existing) {
@@ -449,7 +475,7 @@ export async function saveShip(
   const content = checked.value;
 
   // The founder's own hours are re-read on submit, so their part is current.
-  let founderRead: { logged: number; hackatimeId: string; project: string } | null = null;
+  let founderRead: { logged: Map<string, number>; hackatimeId: string } | null = null;
   if (opts.submit) {
     const [mine] = await db()
       .select({ c: shipContributions })
@@ -463,10 +489,9 @@ export async function saveShip(
         ),
       );
     if (mine) {
-      const project = decrypt<string>(mine.c.projectEnc, contributionProjectBinding(mine.c.shipId, user.id));
-      const read = await readHackatime(opts.hackatimeToken ?? null, project);
+      const read = await readHackatime(opts.hackatimeToken ?? null, contributionProjects(mine.c).map((p) => p.name));
       if (!read.ok) return read;
-      founderRead = { logged: read.logged, hackatimeId: read.hackatimeId, project };
+      founderRead = { logged: read.logged, hackatimeId: read.hackatimeId };
     }
   }
 
@@ -496,26 +521,27 @@ export async function saveShip(
       const contributions = await tx.select().from(shipContributions).where(eq(shipContributions.shipId, ship.id));
       const names = new Map(team.members.map((m) => [m.userId, m.name]));
       const splitFor: Record<string, string> = {};
-      const plan: { c: ContributionRow; logged: number; hackatimeId: string; claimed: number; putIn: number }[] = [];
+      const plan: { c: ContributionRow; hackatimeId: string; projects: ProjectHours[] }[] = [];
       for (const c of contributions) {
-        let logged = c.loggedSeconds;
-        let hackatimeId = decrypt<string>(c.hackatimeIdEnc, contributionHackatimeBinding(c.shipId, c.userId));
-        const project = decrypt<string>(c.projectEnc, contributionProjectBinding(c.shipId, c.userId));
-        if (founderRead && c.userId === user.id) {
-          logged = founderRead.logged;
-          hackatimeId = founderRead.hackatimeId;
-        }
-        const claimed = claimedBefore(await claimsOf(tx, c.userId), hackatimeId, project);
-        const available = availableSeconds(logged, claimed);
+        const fresh = founderRead && c.userId === user.id ? founderRead : null;
+        const hackatimeId = fresh?.hackatimeId ?? decrypt<string>(c.hackatimeIdEnc, contributionHackatimeBinding(c.shipId, c.userId));
+        const claims = await claimsOf(tx, c.userId);
+        // Each project's hours as they stand now: the founder's re-read, everyone's claims rechecked.
+        const current = contributionProjects(c).map((p) => ({
+          name: p.name,
+          loggedSeconds: fresh?.logged.get(p.name) ?? p.loggedSeconds,
+          claimedSeconds: claimedBefore(claims, hackatimeId, p.name),
+        }));
+        const available = current.reduce((sum, p) => sum + availableSeconds(p.loggedSeconds, p.claimedSeconds), 0);
         const wanted = c.userId in split ? split[c.userId] : Math.min(c.putInSeconds, available);
         if (!Number.isInteger(wanted) || wanted < 0) splitFor[c.userId] = "enter 0 or more hours";
         else if (wanted > available) {
           splitFor[c.userId] = `${names.get(c.userId) ?? "this member"} only has ${(Math.floor((available / 3600) * 100) / 100).toFixed(2)}h available`;
-        } else plan.push({ c, logged, hackatimeId, claimed, putIn: wanted });
+        } else plan.push({ c, hackatimeId, projects: shareOut(current, wanted) });
       }
       // Checked in full before anything is written.
       if (Object.keys(splitFor).length) return { ok: false, errors: { splitFor } };
-      const total = plan.reduce((sum, p) => sum + p.putIn, 0);
+      const total = plan.reduce((sum, p) => sum + totalsOf(p.projects).putInSeconds, 0);
       const minimum = minimumSeconds(team.members.length);
       if (opts.submit && total < minimum) {
         return {
@@ -528,10 +554,8 @@ export async function saveShip(
         await tx
           .update(shipContributions)
           .set({
-            loggedSeconds: p.logged,
+            ...contributionValues(p.c.shipId, p.c.userId, p.projects),
             hackatimeIdEnc: encrypt(p.hackatimeId, contributionHackatimeBinding(p.c.shipId, p.c.userId)),
-            claimedSeconds: p.claimed,
-            putInSeconds: p.putIn,
             ...(founderRead && p.c.userId === user.id ? { readAt: new Date() } : {}),
           })
           .where(and(eq(shipContributions.shipId, p.c.shipId), eq(shipContributions.userId, p.c.userId)));

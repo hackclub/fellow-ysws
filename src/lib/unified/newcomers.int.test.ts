@@ -9,7 +9,7 @@ import { resetDb } from "../../../test/db";
 import { makeUser } from "../../../test/factories";
 import { fake, installFakeProviders } from "../../../test/fake-providers";
 import { disableUnified, enableUnified } from "../../../test/unified";
-import { ensureNewcomerChecked, teamNewcomers } from "./newcomers";
+import { ensureNewcomerChecked, newcomerCheckOf, teamNewcomers } from "./newcomers";
 
 beforeEach(async () => {
   await resetDb();
@@ -99,6 +99,22 @@ describe("ensureNewcomerChecked", () => {
 
   it("doesn't throw for a user that doesn't exist", async () => {
     await expect(ensureNewcomerChecked(randomUUID())).resolves.toBeUndefined();
+  });
+});
+
+describe("newcomerCheckOf", () => {
+  it("says new, known with the program shipped to, or unchecked", async () => {
+    enableUnified({ UNIFIED_PROGRAM_FIELD: "Program" });
+    const [fresh, known, quiet, unchecked] = [await makeUser(), await makeUser(), await makeUser(), await makeUser()];
+    fake.unifiedEmails.add(emailOf(known));
+    fake.unifiedPrograms.set(emailOf(known), "Summer of Making");
+    fake.unifiedEmails.add(emailOf(quiet));
+    for (const u of [fresh, known, quiet]) await ensureNewcomerChecked(u.id);
+    expect(await newcomerCheckOf(db(), fresh.id)).toEqual({ result: "new", program: null });
+    expect(await newcomerCheckOf(db(), known.id)).toEqual({ result: "known", program: "Summer of Making" });
+    expect(await newcomerCheckOf(db(), quiet.id)).toEqual({ result: "known", program: null });
+    expect(await newcomerCheckOf(db(), unchecked.id)).toEqual({ result: "unchecked", program: null });
+    expect(await newcomerCheckOf(db(), randomUUID())).toEqual({ result: "unchecked", program: null });
   });
 });
 

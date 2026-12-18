@@ -70,7 +70,7 @@ export default async function LiteAdminShopPage({ searchParams }: Props) {
       )}
       <section className="stack" aria-labelledby="add-item" style={{ maxWidth: 560 }}>
         <h2 id="add-item">Add an item</h2>
-        <p className="small muted">a new item goes on sale straight away. prices are in coins; removing an item never deletes its orders.</p>
+        <p className="small muted">a new item goes on sale straight away. prices are in alt coins; removing an item never deletes its orders.</p>
         <ItemForm />
       </section>
     </div>

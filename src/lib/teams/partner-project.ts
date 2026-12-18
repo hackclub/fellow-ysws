@@ -1,6 +1,7 @@
 import "server-only";
-import { validatePartnerProject, type PartnerProjectErrors, type PartnerProjectInput } from "@/lib/applications/shared";
-import { eligibleProjects, fetchHackatimeId, fetchProjects, HackatimeUnavailableError } from "@/lib/hackatime";
+import { hackatimeProjectNames, validatePartnerProject, withPicks, type PartnerProjectErrors, type PartnerProjectInput } from "@/lib/applications/shared";
+import { fetchHackatimeId, fetchProjects, HackatimeUnavailableError } from "@/lib/hackatime";
+import { readPicks } from "@/lib/hackatime-shared";
 import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
 import { SCREENSHOT_REQUIRED } from "@/lib/screenshots/upload";
 import { savePartnerProject } from "./service";
@@ -25,7 +26,7 @@ export async function savePartnerProjectFromForm(
 ): Promise<PartnerProjectResult> {
   const checked = validatePartnerProject(input);
   if (!checked.ok) return checked;
-  const content = checked.value;
+  let content = checked.value;
   if (!hackatimeToken) {
     return { ok: false, errors: { hackatimeProject: "reconnect hackatime so we can confirm your hours, then save again" } };
   }
@@ -33,11 +34,10 @@ export async function savePartnerProjectFromForm(
   let hackatimeId: string | null;
   try {
     const [projects, id] = await Promise.all([fetchProjects(hackatimeToken), fetchHackatimeId(hackatimeToken)]);
-    const match = eligibleProjects(projects).find((p) => p.name === content.hackatimeProject);
-    if (!match) {
-      return { ok: false, errors: { hackatimeProject: "that project isn't one of your hackatime projects with 2+ hours" } };
-    }
-    seconds = match.totalSeconds;
+    const read = readPicks(projects, hackatimeProjectNames(content));
+    if (!read.ok) return { ok: false, errors: { hackatimeProject: read.error } };
+    content = withPicks(content, read.picks);
+    seconds = read.totalSeconds;
     hackatimeId = id;
   } catch (e) {
     if (e instanceof HackatimeUnavailableError) return { ok: false, errors: { hackatimeProject: e.message.toLowerCase() } };

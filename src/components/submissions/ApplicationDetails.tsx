@@ -1,9 +1,24 @@
 import type { ApplicationView } from "@/lib/applications/service";
-import type { AidContent, PartnerProjectContent, ProjectContent } from "@/lib/applications/shared";
+import { hackatimePicks, type AidContent, type HackatimePick, type PartnerProjectContent, type ProjectContent } from "@/lib/applications/shared";
 import type { ReactNode } from "react";
 import { formatHours } from "@/lib/hackatime-shared";
 
 const fmt = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+/** The Hackatime project picked, or each of several with its own time. */
+function PickedProjects({ picks }: { picks: HackatimePick[] }) {
+  if (picks.length < 2) return <>{picks[0]?.name}</>;
+  return (
+    <span data-testid="picked-projects">
+      {picks.map((p, i) => (
+        <span key={p.name}>
+          {i > 0 && ", "}
+          {p.name} <span className="muted">({formatHours(p.seconds)})</span>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export const FEE_MODE_LABEL = {
   founder_pays: "the founder paid for everyone",
@@ -25,12 +40,12 @@ export function PartnerProjectDetails({
 }) {
   return (
     <dl className="dl">
-      <dt>Hackatime project</dt>
+      <dt>{content.hackatimeProjects?.length ? "Hackatime projects" : "Hackatime project"}</dt>
       <dd>
-        {content.hackatimeProject}
+        <PickedProjects picks={hackatimePicks(content, snapshotSeconds)} />
         <span className="muted">
           {" "}
-          — {formatHours(snapshotSeconds)} logged, {formatHours(creditedSeconds)} credited
+          — {formatHours(snapshotSeconds)} logged{content.hackatimeProjects?.length ? " in total" : ""}, {formatHours(creditedSeconds)} credited
         </span>
         {extra}
       </dd>
@@ -66,13 +81,13 @@ export function ApplicationDetails({ app, newcomers }: { app: ApplicationView; n
       <dl className="dl">
         <dt>Type</dt>
         <dd>project</dd>
-        <dt>Hackatime project</dt>
+        <dt>{c.hackatimeProjects?.length ? "Hackatime projects" : "Hackatime project"}</dt>
         <dd>
-          {c.hackatimeProject}
+          <PickedProjects picks={hackatimePicks(c, app.hackatimeSecondsSnapshot ?? 0)} />
           {app.hackatimeSecondsSnapshot != null && (
             <span className="muted">
               {" "}
-              — {formatHours(app.hackatimeSecondsSnapshot)} logged
+              — {formatHours(app.hackatimeSecondsSnapshot)} logged{c.hackatimeProjects?.length ? " in total" : ""}
               {app.creditedSeconds != null && `, ${formatHours(app.creditedSeconds)} credited`}
             </span>
           )}

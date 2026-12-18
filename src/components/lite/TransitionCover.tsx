@@ -18,7 +18,8 @@ export const COVER_MAX_MS = 6000;
 /** Where the city reads which building was entered, so it can pull back out of it on return. */
 export const ENTERED_KEY = "ff_lite_entered";
 
-type Enter = (place: PlaceId, opts?: { delay?: number }) => void;
+/** `href` opens another page under the place's cover: the garage door uses HQ's cover to go back out to the city. */
+type Enter = (place: PlaceId, opts?: { delay?: number; href?: string }) => void;
 const CoverContext = createContext<Enter | null>(null);
 
 /** Goes into a place: covers the screen after `delay` ms, then opens its page. Null outside the Lite shell. */
@@ -45,8 +46,8 @@ export function TransitionCover({ children }: { children: ReactNode }) {
   }, [clear]);
 
   const enter = useCallback<Enter>(
-    (place, { delay = 0 } = {}) => {
-      const { href } = placeById(place);
+    (place, { delay = 0, href: to } = {}) => {
+      const href = to ?? placeById(place).href;
       if (!href || from.current !== null) return;
       clear();
       from.current = pathname;

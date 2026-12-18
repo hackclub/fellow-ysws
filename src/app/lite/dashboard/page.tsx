@@ -34,7 +34,7 @@ export default async function DashboardPage() {
 
   return (
     <main className="dash-main">
-      <TourProvider initialOpen={participant.tourSeenAt === null}>
+      <TourProvider where="dashboard" facts={{ hackatimeConnected: token !== null, hasProject: state.projects.length > 0 }} seen={participant.tourSeenAt !== null}>
         <CityDashboard hint={cityHint}>
           <h1 className="dash-title">
             Your <em>city</em>.
@@ -54,7 +54,7 @@ export default async function DashboardPage() {
               <span className="dash-balance-value" data-testid="lite-balance">
                 {formatCoins(state.balance)}
               </span>
-              <span className="visually-hidden"> coins</span>
+              <span className="visually-hidden"> alt coins</span>
             </p>
           </section>
           <Tour />

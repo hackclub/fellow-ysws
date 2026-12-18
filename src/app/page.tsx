@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Accordion } from "@/components/Accordion";
 import { ClosingActions, CompareTable, Hero, HowItWorks, WhoIsBehind, WhyList } from "@/components/landing/sections";
 import { PhotoStrip } from "@/components/ui";
-import { description, eyebrow, faq, heroPhoto, howItWorks, stripPhotos, whyFellows } from "@/content/landing";
+import { applicationsClosed } from "@/lib/applications/deadline";
+import { closedEyebrow, description, eyebrow, faq, heroPhoto, howItWorks, stripPhotos, whyFellows } from "@/content/landing";
 import { recordVisit } from "@/lib/funnel";
 import { liteUrl } from "@/lib/lite/config";
 
@@ -16,16 +17,19 @@ export default async function Home() {
       {text}
     </a>
   );
+  // After the deadline the buttons say so. /apply still opens for anyone fixing a "Needs changes".
+  const closed = applicationsClosed();
+  const applyLabel = closed ? "Applications are closed" : "Apply to FELLOWS FUND™";
   const apply = (
-    <Link href="/apply" className="button">
-      Apply to FELLOWS FUND™
+    <Link href="/apply" className={closed ? "button quiet" : "button"}>
+      {applyLabel}
     </Link>
   );
 
   return (
     <main className="container page">
       <Hero
-        eyebrow={eyebrow}
+        eyebrow={closed ? closedEyebrow : eyebrow}
         headline={
           <>
             We back teenage hackers like <em>you</em>.
@@ -65,7 +69,7 @@ export default async function Home() {
 
       <ClosingActions>
         <Link href="/apply" className="button quiet">
-          Apply to FELLOWS FUND™
+          {applyLabel}
         </Link>
         {lite && (
           <a href={lite} className="button quiet">

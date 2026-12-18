@@ -37,7 +37,7 @@ async function fillAid(page: Page) {
 }
 
 async function fillProject(page: Page) {
-  await page.getByRole("radio", { name: /big-project/ }).check();
+  await page.getByRole("checkbox", { name: /big-project/ }).check();
   await page.getByLabel("Code URL").fill("https://github.com/orpheus/big-project");
   await page.getByLabel("Playable URL").fill("https://big-project.example.com");
   await page.getByLabel("Description").fill("it plays music from your keyboard");
@@ -181,9 +181,10 @@ test("full team journey: kick, submit, needs changes, re-team, resubmit, accept,
   await founder.reload();
   await expect(members(founder)).toContainText("Test ident!t-p4c");
   // 3 people make the fee 6 hours, more than the 5h10m project has logged.
-  const project = founder.getByRole("radio", { name: /big-project/ });
-  await expect(project).toBeDisabled();
-  await expect(project).toHaveAccessibleDescription("needs 6h for a team of 3");
+  // It can still be picked, and what's short is said: more projects could be added to it.
+  await founder.getByRole("checkbox", { name: /big-project/ }).check();
+  await expect(founder.getByTestId("project-total")).toHaveText("1 project picked: 5h 10m of the 6h a team of 3 needs.");
+  await expect(founder.getByTestId("still-missing")).toContainText("0h 50m more on your hackatime projects");
   await setProjects(founder, "ident!t-f4", [{ name: "big-project", total_seconds: 14 * 3600 }]);
   await founder.reload();
   // Still connected to Hackatime from the first submission.
@@ -227,7 +228,7 @@ async function addPartnerProject(page: Page, sub: string, playableUrl = "https:/
     await expect(page).toHaveURL(/\/submissions$/);
   }
   await expect(page.getByLabel(/YouTube/)).toHaveCount(0);
-  await page.getByRole("radio", { name: /big-project/ }).check();
+  await page.getByRole("checkbox", { name: /big-project/ }).check();
   // Sharing the founder's repo is fine; each person pays from their own Hackatime.
   await page.getByLabel("Code URL").fill("https://github.com/orpheus/big-project");
   await page.getByLabel("Playable URL").fill(playableUrl);

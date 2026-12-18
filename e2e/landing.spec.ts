@@ -8,7 +8,7 @@ test("landing page shows every section in order and leads to apply", async ({ pa
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("We back teenage hackers like you.");
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  await expect(page.locator(".landing-hero .landing-eyebrow").first()).toHaveText("Ten weeks. Funded. 5% acceptance rate.");
+  await expect(page.locator(".landing-hero .landing-eyebrow").first()).toHaveText("Apply by January 15 at 11:59 pm EST. Ten weeks. Funded. 5% acceptance rate.");
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Why Fellows?", "How it works:", "Fund or Lite?", "Who is behind this?", "Asked and answered:", "Ready?"]);
   await expect(page.getByTestId("hero-photo")).toHaveAttribute("src", "/fellows/san-francisco.jpeg");
   await expect.poll(() => page.getByTestId("hero-photo").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
@@ -34,8 +34,9 @@ test("landing page shows every section in order and leads to apply", async ({ pa
   await expect(cta).toHaveAttribute("href", "/apply");
   await expect(page.locator("#ready").getByRole("link")).toHaveText(["Apply to FELLOWS FUND™", "Start with FELLOWS LITE™"]);
   await cta.click();
-  // /apply needs a Hack Club sign-in first
-  await expect(page).toHaveURL(/\/test-oauth\/hackclub\/oauth\/authorize/);
+  // /apply asks signed-out visitors whether they're new before any sign-in
+  await expect(page).toHaveURL(/\/apply$/);
+  await expect(page.getByRole("heading", { name: "Are you new to Hack Club?" })).toBeVisible();
 });
 
 test("hero offers the Slack twice: a button, and a pill with three faces", async ({ page }) => {
@@ -53,10 +54,11 @@ test("hero offers the Slack twice: a button, and a pill with three faces", async
   await expect(pill.locator(".landing-faces-count")).toHaveText("100k+");
 });
 
-test("FAQ has the seven questions, with the first answered up front", async ({ page }) => {
+test("FAQ has the eight questions, with the first answered up front", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#faq .accordion-trigger > span:first-child")).toHaveText([
     "What is Fellows Fund™?",
+    "When is the deadline?",
     "How selective is it?",
     "Am I too early?",
     "Why does it cost 2 hours per person?",
@@ -88,7 +90,7 @@ test("nav shows four links to visitors and adds Submissions once signed in", asy
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link")).toHaveText(["Apply", "How it works", "Fund or Lite?", "FAQ"]);
 
-  await page.goto("/apply");
+  await page.goto("/auth/hackclub/start?next=%2Fapply");
   await approveAs(page, "ident!nav");
   await expect(page).toHaveURL(/\/apply$/);
   await expect(nav.getByRole("link")).toHaveText(["Apply", "How it works", "Fund or Lite?", "FAQ", "Submissions"]);

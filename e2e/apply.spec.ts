@@ -4,8 +4,9 @@ import { attachScreenshot, fillProject, connectHackatime, resetDb, setProjects, 
 
 test.beforeEach(resetDb);
 
-test("signed-out visitors are sent to Hack Club sign-in and returned to the form", async ({ page }) => {
+test("signed-out visitors who aren't new are sent to Hack Club sign-in and returned to the form", async ({ page }) => {
   await page.goto("/apply");
+  await page.getByRole("link", { name: "No, I've been here before" }).click();
   await expect(page).toHaveURL(/\/test-oauth\/hackclub\/oauth\/authorize/);
   await page.getByLabel("Hack Club id").fill("ident!e2e-1");
   await page.getByRole("button", { name: "Approve" }).click();
@@ -25,8 +26,9 @@ test("project path shows numbered steps, disclosures and only 2h+ projects", asy
     "4. Bring your team.",
     "5. Pay the application fee: 2 hours™.",
   ]);
-  await expect(page.getByRole("radio")).toHaveCount(1);
-  await expect(page.getByRole("radio", { name: /big-project/ })).toBeVisible();
+  const listed = page.getByRole("group", { name: "Hackatime projects" });
+  await expect(listed.getByRole("checkbox")).toHaveCount(1);
+  await expect(listed.getByRole("checkbox", { name: /big-project/ })).toBeVisible();
   await expect(page.getByText("almost-there")).toHaveCount(0);
   await expect(page.getByText(/doesn't have to be your startup/)).toBeVisible();
   await expect(page.getByText(/only takes 2 hours of credit/)).toBeVisible();

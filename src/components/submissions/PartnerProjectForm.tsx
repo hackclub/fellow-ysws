@@ -5,15 +5,15 @@ import { savePartnerProjectAction, type PartnerProjectState } from "@/app/submis
 import { ScreenshotField, screenshotSelectionError } from "@/components/apply/ScreenshotField";
 import { ProjectPicker, type ProjectsState } from "@/components/apply/ProjectPicker";
 import { Button, Field, TextArea } from "@/components/ui";
-import type { PartnerProjectContent } from "@/lib/applications/shared";
-import { formatHours } from "@/lib/hackatime-shared";
+import { hackatimeProjectNames, type PartnerProjectContent } from "@/lib/applications/shared";
+import { feeSeconds, formatHours, listProjectNames, pickedSeconds } from "@/lib/hackatime-shared";
 
-type Values = Omit<PartnerProjectContent, "screenshotKey">;
+/** What's typed. The Hackatime projects ticked are kept as a list beside it. */
+type Values = Omit<PartnerProjectContent, "screenshotKey" | "hackatimeProject" | "hackatimeProjects">;
 
-const EMPTY: Values = { hackatimeProject: "", codeUrl: "", playableUrl: "", description: "", heardFrom: "" };
+const EMPTY: Values = { codeUrl: "", playableUrl: "", description: "", heardFrom: "" };
 
 const MISSING: [keyof Values, string][] = [
-  ["hackatimeProject", "a hackatime project"],
   ["codeUrl", "a code url"],
   ["playableUrl", "a playable url"],
   ["description", "a description"],
@@ -36,12 +36,23 @@ export function PartnerProjectForm({
   saved: { content: PartnerProjectContent; seconds: number } | null;
 }) {
   const [state, action, pending] = useActionState<PartnerProjectState, FormData>(savePartnerProjectAction, null);
-  const [v, setV] = useState<Values>(saved?.content ?? EMPTY);
+  const [v, setV] = useState<Values>(
+    saved ? { codeUrl: saved.content.codeUrl, playableUrl: saved.content.playableUrl, description: saved.content.description, heardFrom: saved.content.heardFrom } : EMPTY,
+  );
+  const [picked, setPicked] = useState<string[]>(saved ? hackatimeProjectNames(saved.content) : []);
+  const listed = projects.status === "ok" ? projects.projects : [];
+  // Without the list (Hackatime not connected) what's saved still stands, and saving asks to reconnect.
+  const chosen = projects.status === "ok" ? picked.filter((name) => listed.some((p) => p.name === name)) : picked;
+  const shortBy = projects.status === "ok" && chosen.length ? feeSeconds(1) - pickedSeconds(listed, chosen) : 0;
   const [screenshot, setScreenshot] = useState<File | null>(null);
   const screenshotError = screenshotSelectionError(screenshot);
   const hasScreenshot = !!saved?.content.screenshotKey;
   const errors = state?.errors ?? {};
-  const missing = MISSING.filter(([k]) => v[k].trim() === "").map(([, label]) => label);
+  const missing = [
+    ...(chosen.length ? [] : ["a hackatime project"]),
+    ...(shortBy > 0 ? [`${formatHours(shortBy)} more on your hackatime projects`] : []),
+    ...MISSING.filter(([k]) => v[k].trim() === "").map(([, label]) => label),
+  ];
   if (!hasScreenshot && !screenshot) missing.push("a screenshot of your project");
   const text = (key: keyof Values) => ({
     name: key,
@@ -56,11 +67,12 @@ export function PartnerProjectForm({
       <ul className="bullets small">
         <li>{founderName} chose &ldquo;everyone pays for themselves&rdquo;, so you pay your own 2 hours™.</li>
         <li>pick a project you&apos;ve shipped, with at least 2 hours on your own hackatime. it doesn&apos;t have to be the startup.</li>
+        <li>if it&apos;s spread over several hackatime projects, pick them all: their time is added together.</li>
         <li>no video needed. {founderName} handles that.</li>
       </ul>
       {saved && (
         <p className="notice" role="status" data-testid="partner-project-saved">
-          saved: {saved.content.hackatimeProject} ({formatHours(saved.seconds)} logged).{" "}
+          saved: {listProjectNames(hackatimeProjectNames(saved.content))} ({formatHours(saved.seconds)} logged).{" "}
           {hasScreenshot ? "you're ready. saving again rechecks your hours." : "re-save your project with a screenshot."}
         </p>
       )}
@@ -76,8 +88,8 @@ export function PartnerProjectForm({
       >
         <ProjectPicker
           state={projects}
-          value={v.hackatimeProject}
-          onChange={(name) => setV((prev) => ({ ...prev, hackatimeProject: name }))}
+          value={chosen}
+          onChange={setPicked}
           error={errors.hackatimeProject}
           returnTo="/submissions"
         />

@@ -10,7 +10,7 @@ import { isValidTimezone } from "./time";
 
 type Conn = Db | Tx;
 
-export type Participant = { userId: string; timezone: string; joinedAt: Date; tourSeenAt: Date | null; checklistDismissedAt: Date | null };
+export type Participant = { userId: string; timezone: string; joinedAt: Date; tourSeenAt: Date | null; checklistDismissedAt: Date | null; activeProjectId: string | null };
 
 export async function getParticipant(userId: string, conn: Conn = db()): Promise<Participant | null> {
   const [row] = await conn.select().from(liteParticipants).where(eq(liteParticipants.userId, userId)).limit(1);

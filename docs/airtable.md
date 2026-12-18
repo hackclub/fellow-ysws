@@ -87,15 +87,20 @@ aid without writing a reason. Code: `src/lib/unified/lookup.ts` (the request) an
 | `UNIFIED_APP_NAME` | The unified base id (`app…`) |
 | `UNIFIED_TABLE_NAME` | The table id (`tbl…`) or name |
 | `UNIFIED_EMAIL_FIELD` | The field holding each record's email. Defaults to `Email` |
+| `UNIFIED_PROGRAM_FIELD` | Optional. The field naming the program a record was shipped to. It must hold text (a single select, or a lookup of the program's name), not a linked-record field: those return record ids, which are ignored |
 
 The lookup is off unless the token, base and table are all set. With it off, aid works as it did
 before: self-reported, one request per person.
 
 What is sent: one `GET` per person with a `filterByFormula` matching their sign-in email
-(trimmed, lowercased), `maxRecords=1`, and only the email field requested. Nothing is written to
+(trimmed, lowercased), `maxRecords=1`, and only the email field (plus the program field, when
+`UNIFIED_PROGRAM_FIELD` is set) requested. Nothing is written to
 Airtable, and the email is never logged.
 
-What is kept: `users.newcomer` (yes or no) and `users.newcomer_checked_at`. A person is looked up
+What is kept: `users.newcomer` (yes or no), `users.newcomer_checked_at`, and for someone who isn't
+new `users.newcomer_program` (the program on the record found, when the program field is set). The
+program is only used to tell a person who said they were new on `/apply` why they're being asked for
+a project. A person is looked up
 once. After that the stored answer is used, even if they get a record later.
 
 When it runs: at sign-in, and again when someone without a stored answer opens `/apply`, a team

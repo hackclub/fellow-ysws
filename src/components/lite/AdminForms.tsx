@@ -10,7 +10,7 @@ export function RateForm() {
   const [rate, setRate] = useState("");
   return (
     <form action={action} className="stack" noValidate>
-      <Field label="Coins per hour" name="rate" inputMode="decimal" placeholder="10" value={rate} onChange={(e) => setRate(e.target.value)} error={state?.error} />
+      <Field label="Alt coins per hour" name="rate" inputMode="decimal" placeholder="10" value={rate} onChange={(e) => setRate(e.target.value)} error={state?.error} />
       <div>
         <Button type="submit" disabled={pending}>
           {pending ? "Saving…" : "Set rate"}

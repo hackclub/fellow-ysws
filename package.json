@@ -15,6 +15,7 @@
     "db:up": "docker compose up -d --wait",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
+    "db:seed": "tsx --conditions=react-server scripts/seed-lite.ts",
     "keys:generate": "tsx scripts/generate-keys.ts"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "postprocessing": "^6.39.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "react-markdown": "^10.1.0",
     "server-only": "^0.0.1",
     "sharp": "^0.35.5",
     "three": "^0.187.0",

@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeamView } from "@/lib/teams/service";
 
 vi.mock("@/app/apply/actions", () => ({ submitAction: vi.fn(async () => null), formStartedAction: vi.fn(async () => {}) }));
@@ -46,7 +46,7 @@ describe("ApplyForm — still missing", () => {
 
   it("enables submit and hides the list once complete", async () => {
     render(<ApplyForm projects={projects} aidAvailable />);
-    await userEvent.click(screen.getByRole("radio", { name: /big-project/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /big-project/ }));
     await userEvent.type(screen.getByLabelText("Code URL"), "https://github.com/a/b");
     expect(screen.getByTestId("still-missing")).toHaveTextContent("still missing: a playable url, a description, your video link, how you heard about us, a screenshot of your project.");
     await userEvent.type(screen.getByLabelText("Playable URL"), "https://b.example.com");
@@ -102,21 +102,33 @@ describe("ApplyForm — fee per person", () => {
     expect(screen.getByRole("heading", { name: "5. Pay the application fee: 6 hours™." })).toBeInTheDocument();
     expect(screen.getByText("2 hours × 3 people. only you pay; partners don't.")).toBeInTheDocument();
     expect(screen.getByText(/only takes 6 hours of credit/)).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /tiny-compiler/ })).toBeDisabled();
+    // Short on its own, but it can be picked with another.
+    expect(screen.getByRole("checkbox", { name: /tiny-compiler/ })).toBeEnabled();
   });
 
-  it("deselects a project that stops covering the fee when the team grows", async () => {
+  it("says how much more is needed when the team grows past what the picked project covers", async () => {
     teamActions.refreshTeamAction.mockResolvedValue({ team: teamOf(3) });
     render(<ApplyForm projects={twoProjects} aidAvailable team={teamOf(1)} />);
-    await userEvent.click(screen.getByRole("radio", { name: /tiny-compiler/ }));
-    expect(screen.getByRole("radio", { name: /tiny-compiler/ })).toBeChecked();
-    expect(screen.getByTestId("still-missing")).not.toHaveTextContent("a hackatime project");
+    await userEvent.click(screen.getByRole("checkbox", { name: /tiny-compiler/ }));
+    expect(screen.getByRole("checkbox", { name: /tiny-compiler/ })).toBeChecked();
+    expect(screen.getByTestId("still-missing")).not.toHaveTextContent("hackatime project");
 
     await userEvent.click(screen.getByRole("button", { name: "Check who joined" }));
     expect(await screen.findByRole("button", { name: "Pay 6 hours & submit" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /tiny-compiler/ })).not.toBeChecked();
-    expect(screen.getByRole("radio", { name: /tiny-compiler/ })).toHaveAccessibleDescription("needs 6h for a team of 3");
-    expect(screen.getByTestId("still-missing")).toHaveTextContent("a hackatime project");
+    // 4h 30m of the 6h: it stays picked, and the rest shows up as missing.
+    expect(screen.getByRole("checkbox", { name: /tiny-compiler/ })).toBeChecked();
+    expect(screen.getByTestId("project-total")).toHaveTextContent("1 project picked: 4h 30m of the 6h a team of 3 needs.");
+    expect(screen.getByTestId("still-missing")).toHaveTextContent("1h 30m more on your hackatime projects");
+  });
+
+  it("adds a second project's time to cover the team's fee", async () => {
+    const short = { status: "ok" as const, projects: [{ name: "tiny-compiler", totalSeconds: 4 * 3600 + 1800 }, { name: "side-thing", totalSeconds: 2 * 3600 }] };
+    render(<ApplyForm projects={short} aidAvailable team={teamOf(3)} />);
+    await userEvent.click(screen.getByRole("checkbox", { name: /tiny-compiler/ }));
+    expect(screen.getByTestId("still-missing")).toHaveTextContent("1h 30m more on your hackatime projects");
+    await userEvent.click(screen.getByRole("checkbox", { name: /side-thing/ }));
+    expect(screen.getByTestId("still-missing")).not.toHaveTextContent("hackatime project");
+    expect(screen.getByText(/charged against tiny-compiler and side-thing \(6h 30m logged in total\)/)).toBeInTheDocument();
   });
 });
 
@@ -137,7 +149,7 @@ describe("ApplyForm — everyone pays for themselves", () => {
     expect(screen.getByText("2 hours × 3 people, each from their own project.")).toBeInTheDocument();
     expect(screen.getByTestId("fee-u1")).toHaveTextContent("Person 1 · ready");
     expect(screen.getByTestId("fee-u2")).toHaveTextContent("Person 2 · not ready yet");
-    expect(screen.getByRole("radio", { name: /tiny-compiler/ })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: /tiny-compiler/ })).toBeEnabled();
   });
 
   it("lists partners without a project as still missing", () => {
@@ -149,12 +161,11 @@ describe("ApplyForm — everyone pays for themselves", () => {
   it("goes back to the founder paying everything when switched", async () => {
     teamActions.setFeeModeAction.mockResolvedValue({ team: teamOf(3) });
     render(<ApplyForm projects={projectsShort} aidAvailable team={eachPays(3, [1, 2])} />);
-    await userEvent.click(screen.getByRole("radio", { name: /tiny-compiler/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /tiny-compiler/ }));
     await userEvent.click(screen.getByRole("radio", { name: /I'll pay for everyone/ }));
     expect(await screen.findByRole("button", { name: "Pay 6 hours & submit" })).toBeInTheDocument();
-    // The 2h 10m project can't pay 6 hours, so it's deselected.
-    expect(screen.getByRole("radio", { name: /tiny-compiler/ })).not.toBeChecked();
-    expect(screen.getByTestId("still-missing")).toHaveTextContent("a hackatime project");
+    // The 2h 10m project can't pay 6 hours, so what's left to find shows up as missing.
+    expect(screen.getByTestId("still-missing")).toHaveTextContent("3h 50m more on your hackatime projects");
   });
 
   it("ignores the mode on the aid path", async () => {
@@ -232,5 +243,82 @@ describe("ApplyForm — automatic financial aid", () => {
     expect(await screen.findByLabelText("Code URL")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Request financial aid/ })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: /Request financial aid/ })).not.toBeChecked();
+  });
+});
+
+describe("ApplyForm — answers kept from before sign-in", () => {
+  const KEY = "ff_apply_draft";
+  const saved = { saidNew: true, videoUrl: "https://youtu.be/dQw4w9WgXcQ", heardFrom: "a friend", ackVideoContents: true };
+  const keep = (extra: object = {}) => localStorage.setItem(KEY, JSON.stringify({ ...saved, ...extra }));
+  const submitted = () => Object.fromEntries((vi.mocked(actions.submitAction).mock.calls[0][1] as FormData).entries());
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(actions.submitAction).mockClear();
+    vi.mocked(actions.formStartedAction).mockClear();
+  });
+  afterEach(() => localStorage.clear());
+
+  it("submits for a confirmed newcomer back from the sign-in they started, once", async () => {
+    keep({ continuedAt: Date.now() - 60_000 });
+    render(<ApplyForm projects={projects} aidAvailable autoAidAlone newcomerCheck={{ result: "new", program: null }} canAutoSubmit />);
+    await waitFor(() => expect(actions.submitAction).toHaveBeenCalledTimes(1));
+    expect(submitted()).toEqual({ kind: "aid", videoUrl: saved.videoUrl, heardFrom: "a friend", ackVideoContents: "on" });
+    // The press is used up, and the answers stay until the application is in.
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(saved);
+    // Restoring answers isn't a second "form started".
+    expect(actions.formStartedAction).not.toHaveBeenCalled();
+  });
+
+  it("only fills the form in on a later visit, or after a stale press", () => {
+    keep();
+    const { unmount } = render(<ApplyForm projects={projects} aidAvailable autoAidAlone newcomerCheck={{ result: "new", program: null }} canAutoSubmit />);
+    expect(screen.getByLabelText("YouTube link")).toHaveValue(saved.videoUrl);
+    expect(screen.getByLabelText("How'd you hear about us?")).toHaveValue("a friend");
+    expect(screen.getByRole("button", { name: "Submit application" })).toBeEnabled();
+    unmount();
+    keep({ continuedAt: Date.now() - 25 * 3600_000 });
+    render(<ApplyForm projects={projects} aidAvailable autoAidAlone newcomerCheck={{ result: "new", program: null }} canAutoSubmit />);
+    expect(actions.submitAction).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(saved);
+  });
+
+  it("doesn't submit when the account already has an application or a team", () => {
+    keep({ continuedAt: Date.now() });
+    render(<ApplyForm projects={projects} aidAvailable autoAidAlone newcomerCheck={{ result: "new", program: null }} />);
+    expect(actions.submitAction).not.toHaveBeenCalled();
+  });
+
+  it("asks someone who isn't new for a project, naming the program they shipped to", () => {
+    keep({ continuedAt: Date.now() });
+    render(<ApplyForm projects={projects} aidAvailable newcomerCheck={{ result: "known", program: "Summer of Making" }} canAutoSubmit />);
+    expect(screen.getByTestId("not-new-notice")).toHaveTextContent(
+      "it seems that you aren't new to Hack Club since you shipped to Summer of Making. please submit a project alongside your application.",
+    );
+    expect(screen.getByRole("heading", { name: "1. Pick a project you've built." })).toBeInTheDocument();
+    expect(screen.getByLabelText("YouTube link")).toHaveValue(saved.videoUrl);
+    expect(screen.getByLabelText("How'd you hear about us?")).toHaveValue("a friend");
+    expect(actions.submitAction).not.toHaveBeenCalled();
+  });
+
+  it("leaves the program out when it isn't known", () => {
+    keep();
+    render(<ApplyForm projects={projects} aidAvailable newcomerCheck={{ result: "known", program: null }} />);
+    expect(screen.getByTestId("not-new-notice")).toHaveTextContent(
+      "it seems that you aren't new to Hack Club. please submit a project alongside your application.",
+    );
+  });
+
+  it("says so when the check couldn't be made, and submits nothing", () => {
+    keep({ continuedAt: Date.now() });
+    render(<ApplyForm projects={projects} aidAvailable newcomerCheck={{ result: "unchecked", program: null }} canAutoSubmit />);
+    expect(screen.getByTestId("not-new-notice")).toHaveTextContent("we couldn't confirm that you're new to Hack Club just now. reload this page to try again");
+    expect(screen.getByLabelText("YouTube link")).toHaveValue(saved.videoUrl);
+    expect(actions.submitAction).not.toHaveBeenCalled();
+  });
+
+  it("shows no notice to someone who never said they were new", () => {
+    render(<ApplyForm projects={projects} aidAvailable newcomerCheck={{ result: "known", program: "Summer of Making" }} />);
+    expect(screen.queryByTestId("not-new-notice")).not.toBeInTheDocument();
   });
 });

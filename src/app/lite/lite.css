@@ -2,19 +2,6 @@
 .lite {
   display: contents;
 }
-.lite .lite-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 16px;
-}
-.lite .lite-stat {
-  border: 1px solid currentColor;
-  padding: 14px 16px;
-}
-.lite .lite-stat-value {
-  font-size: 2rem;
-  line-height: 1.1;
-}
 .lite .lite-meter {
   height: 8px;
   border: 1px solid currentColor;
@@ -25,10 +12,147 @@
   background: currentColor;
 }
 .lite .lite-journal {
-  white-space: pre-wrap;
   border-left: 2px solid currentColor;
   padding-left: 12px;
   margin: 0;
+}
+
+/* A journal entry, shown formatted from the markdown it was written in. */
+.lite .journal {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.lite .journal > * {
+  margin: 0;
+}
+.lite .journal h4,
+.lite .journal h5,
+.lite .journal h6 {
+  font: inherit;
+  font-weight: 700;
+}
+.lite .journal h4 {
+  font-size: 1.1em;
+}
+.lite .journal ul,
+.lite .journal ol {
+  padding-left: 1.3em;
+  display: grid;
+  gap: 2px;
+}
+.lite .journal li > p {
+  margin: 0;
+}
+.lite .journal blockquote {
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-muted);
+}
+.lite .journal code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+  background: rgba(127, 127, 127, 0.16);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+.lite .journal pre {
+  overflow-x: auto;
+  padding: 10px 12px;
+  background: rgba(127, 127, 127, 0.12);
+  border-radius: 4px;
+}
+.lite .journal pre code {
+  background: none;
+  padding: 0;
+}
+.lite .journal a {
+  color: inherit;
+  text-decoration: underline;
+}
+.lite .journal hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+/* The journal form at the workbench. */
+.lite .journal-kind {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 6px;
+}
+.lite .journal-kind legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+.lite .journal-kind-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.lite .journal-kind-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.lite .journal-kind-option > span {
+  display: grid;
+  gap: 2px;
+}
+.lite .journal-kind-option[data-checked] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.lite .journal-kind-option:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lite .journal-kind-option input {
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+.lite .journal-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.lite .journal-tab {
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 6px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.lite .journal-tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.lite .journal-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.lite .journal-form textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+.lite .journal-preview {
+  min-height: 12lh;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
 }
 .lite .lite-struck {
   text-decoration: line-through;
@@ -240,6 +364,37 @@
 .lite .tour-button:focus-visible {
   outline: 2px solid #f5b62a;
   outline-offset: 2px;
+}
+.lite .tour-part {
+  margin: 0;
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(246, 243, 236, 0.66);
+}
+.lite .tour-actions[inert] {
+  opacity: 0.35;
+}
+/* "Are you sure?": asked inside the tour, over its actions. */
+.lite .tour-confirm {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(246, 243, 236, 0.24);
+}
+.lite .tour-confirm h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: inherit;
+}
+.lite .tour-confirm p {
+  margin: 0;
+  color: rgba(246, 243, 236, 0.8);
+}
+/* On the tour only the place it points at can be entered. */
+.lite .dash:has(.tour) .dash-link[aria-disabled="true"] {
+  pointer-events: none;
 }
 
 /* The getting-started checklist. */
@@ -508,9 +663,16 @@ body:has(.lite .dash:not([data-city="off"])) {
 .lite .dash:not([data-city="off"]) .tour-text {
   font-size: 1rem;
 }
-/* The strip's own mark for the current place is under the dimmer here; the ring does that job. */
+/* The strip of links rides above the dimmer during the tour, so HQ's link can be used as well as its building; the others are faded out. */
+.lite .dash:not([data-city="off"]):has(.tour) .dash-links {
+  z-index: 5;
+}
 .lite .dash:not([data-city="off"]):has(.tour) .dash-link.touring {
   position: static;
+  box-shadow: inset 0 0 0 2px #f5b62a;
+}
+.lite .dash:not([data-city="off"]):has(.tour) .dash-link:not(.touring) {
+  opacity: 0.3;
 }
 .lite .dash:not([data-city="off"]) .dash-links {
   position: absolute;
@@ -621,16 +783,11 @@ body:has(.lite .dash:not([data-city="off"])) {
   border-radius: 50%;
 }
 .lite .coin-face {
-  display: grid;
-  place-items: center;
-  font-family: var(--font-serif);
-  font-size: calc(var(--coin) * 0.62);
-  line-height: 1;
-  color: #7a4d00;
-  background: radial-gradient(circle at 34% 30%, #ffe89a 0%, #f5b62a 46%, #d48f10 100%);
+  /* The portrait, with a gold ring drawn over its rim. */
+  background: #f5b62a url("/lite/alt-coin.webp") center / cover no-repeat;
   box-shadow:
-    inset 0 0 0 calc(var(--coin) * 0.07) #e0a01c,
-    inset 0 0 0 calc(var(--coin) * 0.1) rgba(122, 77, 0, 0.35);
+    inset 0 0 0 calc(var(--coin) * 0.1) #f5b62a,
+    inset 0 0 0 calc(var(--coin) * 0.12) rgba(122, 77, 0, 0.45);
   backface-visibility: hidden;
   transform: translateZ(calc(var(--coin) * 0.05));
 }
@@ -763,174 +920,398 @@ body:has(.lite .dash:not([data-city="off"])) {
   }
 }
 
-/* ---------- the shop: a megastore's layout in Fellows Lite's own lettering ---------- */
+/* ---------- the shop: laid out and set like a megastore's site from the mid 2010s. The name, lettering and pictures are our own ---------- */
 .lite .shop {
-  --shop-night: #1b232d;
-  --shop-night-2: #27323f;
-  --shop-gold: #f5b62a;
-  --shop-gold-ink: #2a1d00;
+  --shop-night: #232f3e;
+  --shop-night-2: #37475a;
+  --shop-gold: #febd69;
+  --shop-gold-2: #f3a847;
+  --shop-gold-ink: #111;
+  --shop-orange: #e47911;
+  --shop-link: #0066c0;
+  --shop-price: #b12704;
+  --shop-text: #111;
+  --shop-quiet: #555;
+  --shop-rule: #ddd;
   display: block;
-  background: #eef0f2;
-  min-height: 70vh;
+  background: #fff;
+  min-height: 100vh;
+  color: var(--shop-text);
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+}
+/* The shop runs to the top of the window, under a thin orange line of its own. */
+body:has(.lite .shop) {
+  border-top: 0;
 }
 .lite .shop-bar {
+  border-top: 3px solid var(--shop-orange);
+}
+.lite .shop a:focus-visible,
+.lite .shop button:focus-visible {
+  outline: 2px solid var(--shop-orange);
+  outline-offset: 1px;
+}
+
+/* The belt: name, search, coins, orders. */
+.lite .shop-belt {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 12px 20px;
-  padding: 12px clamp(16px, 4vw, 40px);
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  padding: 5px 14px 6px 10px;
   background: var(--shop-night);
   color: #fff;
 }
-/* The way back to the city, part of the bar: set off from the shop's name by a thin rule. */
-.lite .shop-back {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 6px 16px 6px 4px;
-  border-right: 1px solid rgba(255, 255, 255, 0.22);
-  color: rgba(255, 255, 255, 0.78);
-  font-size: var(--text-sm);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.lite .shop-back:hover,
-.lite .shop-back:focus-visible {
-  color: var(--shop-gold);
-  outline: none;
-}
-.lite .shop-back:focus-visible {
-  text-decoration: underline;
-}
 .lite .shop-mark {
-  font-size: 1.7rem;
-  line-height: 1;
-  color: #fff;
-  text-decoration: none;
-  padding: 4px 6px;
+  padding: 4px 6px 6px;
   border: 1px solid transparent;
+  border-radius: 2px;
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  text-decoration: none;
 }
 .lite .shop-mark span {
   color: var(--shop-gold);
-  font-size: 1rem;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
 }
 .lite .shop-mark:hover,
-.lite .shop-mark:focus-visible,
-.lite .shop-orders-link:hover,
-.lite .shop-orders-link:focus-visible {
+.lite .shop-belt-item:hover {
   border-color: #fff;
-  outline: none;
 }
 .lite .shop-search {
-  flex: 1 1 260px;
+  flex: 1 1 320px;
   display: flex;
+  align-items: stretch;
   min-width: 0;
+  height: 30px;
+}
+.lite .shop-search-label {
+  align-self: center;
+  margin-right: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.lite .shop-search-all {
+  display: flex;
+  align-items: center;
+  padding: 0 9px;
+  background: #e7e9ec;
+  border-radius: 3px 0 0 3px;
+  border-right: 1px solid #bbb;
+  color: var(--shop-quiet);
+  font-size: 12px;
+}
+.lite .shop-search-all::after {
+  content: "";
+  margin-left: 6px;
+  border: 3px solid transparent;
+  border-top: 4px solid #666;
+  border-bottom: 0;
 }
 .lite .shop-search input {
   flex: 1;
   min-width: 0;
-  font: inherit;
-  font-size: 1rem;
-  padding: 8px 12px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 4px 0 0 4px;
+  border-radius: 0;
+  font: inherit;
+  font-size: 14px;
 }
 .lite .shop-search input:focus-visible {
-  outline: 3px solid var(--shop-gold);
-  outline-offset: -1px;
+  outline: 2px solid var(--shop-orange);
+  outline-offset: -2px;
 }
 .lite .shop-search button {
-  font: inherit;
-  font-size: 1rem;
-  padding: 8px 16px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 0 4px 4px 0;
-  background: var(--shop-gold);
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(var(--shop-gold), var(--shop-gold-2));
   color: var(--shop-gold-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
   cursor: pointer;
 }
 .lite .shop-search button:hover {
-  filter: brightness(1.06);
+  filter: brightness(0.96);
 }
-.lite .shop-wallet {
+/* A belt item: a small line over a bold one. */
+.lite .shop-belt-item {
+  display: grid;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  color: #fff;
+  line-height: 1.15;
+  text-decoration: none;
+}
+.lite .shop-belt-small {
+  color: var(--shop-gold);
+  font-size: 11px;
+  font-weight: 700;
+}
+.lite .shop-belt-big {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
 }
-.lite .shop-wallet p {
-  margin: 0;
+.lite .shop-belt-big strong {
+  font-weight: 700;
+}
+.lite .shop-wallet .coin {
+  --coin: 14px;
+}
+
+/* The strip under the belt: plain links, and the way back to the city at its end. */
+.lite .shop-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  padding: 6px 14px 7px;
+  background: #fff;
+  border-bottom: 1px solid var(--shop-rule);
+  font-size: 12px;
+}
+.lite .shop-strip a {
+  color: var(--shop-text);
+  text-decoration: none;
+}
+.lite .shop-strip a:hover {
+  color: var(--shop-orange);
+  text-decoration: underline;
+}
+.lite .shop-strip-strong {
+  padding-right: 18px;
+  border-right: 1px solid var(--shop-rule);
+  font-size: 13px;
+  font-weight: 700;
+}
+.lite .shop-strip-strong::after {
+  content: "";
+  display: inline-block;
+  margin-left: 6px;
+  border: 3px solid transparent;
+  border-top: 4px solid #666;
+  border-bottom: 0;
+  vertical-align: middle;
+}
+.lite .shop-strip .shop-back {
+  margin-left: auto;
+  color: var(--shop-link);
+  font-weight: 700;
+}
+
+/* The banner: a picture on the left, thin capitals and a price on the right. */
+.lite .shop-hero {
+  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  height: clamp(170px, 19vw, 230px);
+  margin: 0 8px;
+  overflow: hidden;
+  background: linear-gradient(100deg, #dfe3e6 0%, #eef0f1 45%, #f7f7f6 100%);
+}
+.lite .shop-hero-picture {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.lite .shop-hero-picture img {
+  max-width: 78%;
+  max-height: 86%;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.22));
+}
+.lite .shop-hero-picture span {
+  font-size: 110px;
+  font-weight: 700;
+  line-height: 1;
+  color: #c3c9ce;
+}
+.lite .shop-hero-words {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  text-align: center;
+  padding: 0 24px;
+}
+.lite .shop-hero-line {
+  font-size: clamp(22px, 2.5vw, 32px);
+  font-weight: 400;
+  letter-spacing: 0.14em;
   line-height: 1.15;
+  text-transform: uppercase;
+  color: #111;
 }
-.lite .shop-wallet-label {
-  font-size: var(--text-xs);
-  color: rgba(255, 255, 255, 0.72);
+.lite .shop-hero-item {
+  font-size: clamp(20px, 2.4vw, 32px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
 }
-.lite .shop-wallet strong {
-  font-size: 1.15rem;
+.lite .shop-hero-item strong {
+  margin-left: 6px;
+  color: #1a6fb5;
+  font-size: 1.25em;
   font-weight: 400;
 }
-.lite .shop-orders-link {
-  color: #fff;
-  text-decoration: none;
-  padding: 6px 8px;
-  border: 1px solid transparent;
+.lite .shop-hero-item small {
+  color: #1a6fb5;
+  font-size: 0.5em;
+  font-weight: 400;
+  letter-spacing: 0;
 }
+.lite .shop-hero-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.lite .shop-hero-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.lite .shop-hero-dots i:first-child {
+  background: #fff;
+}
+
+/* The page under the banner: the shelves, and a rail on the right. */
 .lite .shop-body {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 24px clamp(16px, 4vw, 40px) 48px;
   display: grid;
-  gap: 20px;
+  gap: 18px;
+  padding: 18px 34px 48px;
+}
+.lite .shop-front {
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 30px;
+  align-items: start;
+}
+.lite .shop-main {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .lite .shop-front {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lite .shop-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lite .shop-hero-picture {
+    display: none;
+  }
 }
 .lite .shop-narrow {
-  max-width: 640px;
+  max-width: 660px;
+  margin: 0 auto;
+}
+.lite .shop-shelf {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--shop-rule);
+}
+.lite .shop-shelf-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lite .shop h1,
+.lite .shop h2 {
+  font-family: inherit;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .lite .shop-heading {
   margin: 0;
-  font-size: 1.9rem;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+.lite .shop-narrow .shop-heading {
+  font-size: 22px;
+}
+.lite .shop-more,
+.lite .shop-link,
+.lite .shop .text-link {
+  color: var(--shop-link);
+  font-size: 12px;
+  text-decoration: none;
+  text-transform: none;
+}
+.lite .shop .text-link {
+  font-family: inherit;
+  font-size: inherit;
+}
+.lite .shop-more:hover,
+.lite .shop-link:hover,
+.lite .shop .text-link:hover {
+  color: #c45500;
+  text-decoration: underline;
 }
 .lite .shop-notice {
   margin: 0;
   padding: 12px 16px;
   background: #fff;
-  border: 1px solid #d9a441;
-  border-left-width: 5px;
+  border: 1px solid #c40000;
+  border-radius: 4px;
+  box-shadow: 0 0 0 4px #fcf4f4 inset;
+  color: #c40000;
 }
 .lite .shop-notice.good {
-  border-color: var(--success);
+  border-color: #067d62;
+  box-shadow: 0 0 0 4px #f3fbf7 inset;
+  color: #067d62;
 }
 .lite .shop-empty {
   margin: 0;
-  padding: 40px 20px;
-  background: #fff;
+  padding: 36px 20px;
   text-align: center;
-  color: var(--ink-muted);
+  color: var(--shop-quiet);
 }
+/* The shelf: pictures side by side, with a name, a price and the way to buy under each. */
 .lite .shop-grid {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 20px 14px;
 }
 .lite .shop-card {
-  background: #fff;
-  padding: 16px;
   display: grid;
-  gap: 8px;
+  gap: 4px;
   align-content: start;
-  grid-template-rows: auto auto 1fr;
+  justify-items: start;
 }
 .lite .shop-card-picture {
-  aspect-ratio: 4 / 3;
-  background: #f3f4f5;
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 4px;
   display: grid;
   place-items: center;
   overflow: hidden;
+  background: #fff;
 }
 .lite .shop-card-picture img {
   width: 100%;
@@ -938,73 +1319,188 @@ body:has(.lite .dash:not([data-city="off"])) {
   object-fit: contain;
 }
 .lite .shop-card-picture span {
-  font-size: 3rem;
-  color: var(--ink-faint);
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: #f3f3f3;
+  color: #bbb;
+  font-size: 56px;
+  font-weight: 700;
 }
 .lite .shop-card-name {
   margin: 0;
-  font-size: 1.15rem;
-  line-height: 1.25;
+  color: var(--shop-link);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
 }
 .lite .shop-card-text,
 .lite .shop-small {
   margin: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-muted);
+  color: var(--shop-quiet);
+  font-size: 12px;
 }
 .lite .shop-price {
   margin: 0;
+  color: var(--shop-price);
+  font-size: 12px;
 }
 .lite .shop-price strong {
-  font-size: 1.6rem;
+  font-size: 17px;
   font-weight: 400;
 }
 .lite .shop-stock {
   margin: 0;
-  font-size: var(--text-sm);
-  color: var(--success);
+  font-size: 12px;
+  color: #008a00;
 }
 .lite .shop-stock.out {
-  color: var(--danger);
+  color: var(--shop-price);
 }
 .lite .shop-buy {
   display: inline-flex;
   justify-content: center;
   align-items: center;
+  margin-top: 4px;
+  padding: 5px 14px;
+  border: 1px solid;
+  border-color: #a88734 #9c7e31 #846a29;
+  border-radius: 3px;
+  background: linear-gradient(#f7dfa5, #f0c14b);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.4) inset;
+  color: #111;
   font: inherit;
-  font-size: 1rem;
-  padding: 9px 18px;
-  border: 1px solid #c98f12;
-  border-radius: 999px;
-  background: var(--shop-gold);
-  color: var(--shop-gold-ink);
+  font-size: 12px;
   text-decoration: none;
   cursor: pointer;
 }
 .lite .shop-buy:hover:not(.off):not(:disabled) {
-  filter: brightness(1.06);
-}
-.lite .shop-buy:focus-visible {
-  outline: 3px solid var(--shop-night);
-  outline-offset: 2px;
+  background: linear-gradient(#f5d78e, #eeb933);
 }
 .lite .shop-buy.off,
 .lite .shop-buy:disabled {
-  background: #e7e9ec;
-  border-color: #d5d9dd;
-  color: var(--ink-muted);
+  background: #f1f1f1;
+  border-color: #d5d5d5;
+  box-shadow: none;
+  color: var(--shop-quiet);
   cursor: not-allowed;
+  padding-inline: 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* The rail: an orange box with the buyer's coins, and a quiet card under it. */
+.lite .shop-rail {
+  display: grid;
+  gap: 14px;
+}
+.lite .shop-promo {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 14px 12px 12px;
+  background: linear-gradient(#f79c2d, #ee7f12);
+  color: #fff;
+  text-align: center;
+}
+.lite .shop-promo-line {
+  font-size: 15px;
+  line-height: 1.2;
+}
+.lite .shop-promo-big {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.lite .shop-promo-button {
+  padding: 5px 12px;
+  border: 1px solid #8d6a1d;
+  border-radius: 3px;
+  background: linear-gradient(#fbe7ad, #f0c14b);
+  color: #111;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.lite .shop-promo-small {
+  font-size: 11px;
+  line-height: 1.3;
+}
+.lite .shop-rail-card {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  padding: 18px 10px 14px;
+  border-bottom: 1px solid var(--shop-rule);
+  color: #333;
+  font-size: 13px;
+  text-align: center;
+  text-decoration: none;
+}
+.lite .shop-rail-card:hover {
+  color: #c45500;
+  text-decoration: underline;
+}
+/* Three parcels, drawn with borders. */
+.lite .shop-rail-art {
+  width: 34px;
+  height: 30px;
+  background: #7fb2d0;
+  box-shadow:
+    -28px 8px 0 -4px #a9cbe0,
+    28px 8px 0 -4px #5c98bd;
+}
+
+/* Confirming an order, and the list of orders. */
+.lite .shop-checkout {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.lite .shop-qty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lite .shop-qty select {
+  padding: 3px 6px;
+  border: 1px solid;
+  border-color: #adb1b8 #a2a6ac #8d9096;
+  border-radius: 3px;
+  background: linear-gradient(#f7f8fa, #e7e9ec);
+  color: #111;
+  font: inherit;
+  cursor: pointer;
+}
+.lite .shop-totals {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 4px 20px;
+  margin: 0;
+}
+.lite .shop-totals dd {
+  margin: 0;
+  text-align: right;
+}
+.lite .shop-totals dt:first-of-type,
+.lite .shop-totals dd:first-of-type {
+  color: var(--shop-price);
+  font-size: 17px;
+  font-weight: 700;
 }
 .lite .shop-summary {
   margin: 0;
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 10px 20px;
-  background: #fff;
-  padding: 18px 20px;
+  gap: 8px 20px;
+  padding: 14px 18px;
+  border: 1px solid var(--shop-rule);
+  border-radius: 4px;
 }
 .lite .shop-summary dt {
-  color: var(--ink-muted);
+  color: var(--shop-quiet);
+  font-weight: 700;
 }
 .lite .shop-summary dd {
   margin: 0;
@@ -1020,10 +1516,11 @@ body:has(.lite .dash:not([data-city="off"])) {
   gap: 12px;
 }
 .lite .shop-order {
-  background: #fff;
-  padding: 14px 18px;
   display: grid;
   gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--shop-rule);
+  border-radius: 4px;
 }
 .lite .shop-order-head {
   display: flex;
@@ -1032,19 +1529,661 @@ body:has(.lite .dash:not([data-city="off"])) {
   align-items: baseline;
 }
 .lite .shop-order-head strong {
-  font-weight: 400;
-  font-size: 1.15rem;
+  color: var(--shop-link);
+  font-size: 14px;
+  font-weight: 700;
 }
 .lite .shop-status {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #c45500;
+}
+.lite .shop-status.fulfilled {
+  color: #008a00;
+}
+.lite .shop-status.refunded {
+  color: var(--shop-quiet);
+}
+.lite .shop .button {
+  padding: 6px 16px;
+  border: 1px solid;
+  border-color: #a88734 #9c7e31 #846a29;
+  border-radius: 3px;
+  background: linear-gradient(#f7dfa5, #f0c14b);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.4) inset;
+  color: #111;
+  font-family: inherit;
+  font-size: 13px;
+}
+.lite .shop .button.quiet {
+  background: linear-gradient(#f7f8fa, #e7e9ec);
+  border-color: #adb1b8 #a2a6ac #8d9096;
+}
+
+/* ---------- HQ: the garage. A masthead, a control for each thing in the room, today's band, the room, and one panel beside it ---------- */
+/* Set in the site's own face (Instrument Serif, --font-serif) and its own ink, rules and grounds: only the room shows its condition.
+   See openspec/changes/lite-hq-workshop-look/design.md. */
+.lite .garage {
+  display: block;
+  --hq-pad: clamp(20px, 2.6vw, 40px);
+  --hq-rule: var(--line);
+  --hq-ground: var(--panel);
+  --hq-label: var(--ink-muted);
+  --hq-top: 13px;
+}
+.lite .garage-phone {
+  display: none;
+  max-width: var(--w-form);
+  margin: 0 auto;
+  padding: 56px var(--gutter);
+  gap: 16px;
+}
+.lite .garage[data-mode="message"] .garage-phone {
+  display: grid;
+}
+/* Before the browser has been checked, the width alone decides: a phone never sees the desk flash by. */
+@media (max-width: 899px) {
+  .lite .garage-phone {
+    display: grid;
+  }
+  .lite .garage-desk {
+    display: none;
+  }
+}
+/* The desk fills the window under the site's top bar. The two rows above the room are kept thin: the room is the page. Only the panel scrolls. */
+.lite .garage-desk {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: max(600px, calc(100vh - var(--hq-top)));
+  background: var(--bg);
+  color: var(--ink);
+}
+
+/* The masthead: one line. The name and its line on the left, the figures on the right. */
+.lite .garage-mast {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 32px;
+  flex-wrap: wrap;
+  padding: 9px var(--hq-pad) 7px;
+  border-bottom: 1px solid var(--hq-rule);
+}
+.lite .garage-title {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  min-width: 0;
+}
+.lite .garage-name {
+  font-size: 1.15rem;
+  line-height: 1.2;
+  color: var(--hq-label);
+  white-space: nowrap;
+}
+.lite .garage-line {
+  font-size: 1rem;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+@media (max-width: 1199px) {
+  .lite .garage-line {
+    display: none;
+  }
+}
+.lite .garage-figures {
+  display: flex;
+  gap: clamp(18px, 2.4vw, 36px);
+  margin: 0;
+}
+.lite .garage-figures > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.lite .garage-figures dt {
+  font-size: 0.95rem;
+  text-transform: uppercase;
+  color: var(--hq-label);
+}
+.lite .garage-figures dd {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.lite .garage-figure-unit {
+  font-size: 0.95rem;
+  color: var(--hq-label);
+}
+
+/* The controls: every object by name, in a bar. The open panel's is underlined heavily. */
+.lite .garage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px clamp(16px, 2vw, 30px);
+  padding: 8px var(--hq-pad) 9px;
+  border-bottom: 1px solid var(--hq-rule);
+}
+.lite .garage-control {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--hq-label);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.lite .garage-control-name {
+  padding-bottom: 3px;
+  border-bottom: 1px solid currentColor;
+  text-transform: uppercase;
+  font-size: 1rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.lite .garage-control:hover,
+.lite .garage-control.marked,
+.lite .garage-control[aria-expanded="true"] {
+  color: var(--ink);
+}
+.lite .garage-control[aria-expanded="true"] .garage-control-name {
+  padding-bottom: 1px;
+  border-bottom-width: 3px;
+}
+.lite .garage-control:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+}
+.lite .garage-control:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+/* What a control opens. The room says it while it is drawn, so there it is kept for screen readers only; without the room it is shown. */
+.lite .garage-control-opens {
+  max-width: 190px;
+  font-size: var(--text-xs);
+  color: var(--ink-faint);
+}
+.lite .garage[data-room="on"] .garage-control:not(.warn) .garage-control-opens {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+/* A warning sits beside its control's name while the room is drawn, so it never makes the bar taller. */
+.lite .garage[data-room="on"] .garage-control.warn {
+  grid-auto-flow: column;
+  align-items: baseline;
+  gap: 10px;
+}
+.lite .garage-control.warn .garage-control-opens {
+  max-width: none;
+  color: var(--danger);
+}
+
+/* Today's band: the two meters, whether today counts, and when Hackatime was read. It lies along the foot of the room. */
+.lite .garage-today {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 2vw, 32px);
+  padding: 7px var(--hq-pad);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--hq-ground) 92%, transparent);
+  border-top: 1px solid var(--hq-rule);
+  font-size: 1rem;
+}
+.lite .today-title,
+.lite .today-label {
+  text-transform: uppercase;
+}
+.lite .today-label {
+  color: var(--hq-label);
+}
+.lite .today-meter {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  white-space: nowrap;
+}
+.lite .today-meter .lite-meter {
+  width: clamp(60px, 6.5vw, 150px);
+}
+.lite .garage .lite-meter {
+  height: 4px;
+  border: 0;
+  background: var(--line-strong);
+}
+.lite .garage .lite-meter > span {
+  background: var(--ink);
+}
+/* The band is one line at any width: the note gives way first. */
+.lite .today-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-style: italic;
+}
+.lite .garage[data-open] .today-title {
+  display: none;
+}
+.lite .today-read {
+  margin-left: auto;
+  color: var(--hq-label);
+  white-space: nowrap;
+}
+
+/* The stage: the room, and the open panel in a column to its right. */
+.lite .garage-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+.lite .garage[data-open] .garage-stage {
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 31vw, 540px);
+}
+.lite .garage-floor {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--hq-ground);
+}
+.lite .garage-room {
+  position: absolute;
+  inset: 0;
+}
+.lite .garage-notices {
+  position: absolute;
+  top: 16px;
+  left: var(--hq-pad);
+  z-index: 3;
+  display: grid;
+  gap: 8px;
+  max-width: min(420px, calc(100% - 2 * var(--hq-pad)));
+}
+.lite .garage-notices .notice {
+  margin: 0;
+  padding: 10px 16px 10px 14px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent);
+}
+.lite .garage-notices .notice[role="alert"] {
+  border-left-color: var(--danger);
+}
+/* The name that follows the pointer over the room. */
+.lite .garage-tag {
+  display: inline-block;
+  padding: 5px 12px;
+  background: #161b21;
+  color: #f6f3ec;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  border-radius: 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+/* The guided first run in the garage: its words sit at the foot of the room, the thing the step is
+   about is ringed, and everything else that could be used is faded and doesn't respond. */
+.lite .garage .tour {
+  position: absolute;
+  left: var(--hq-pad);
+  bottom: 60px;
+  z-index: 5;
+  width: 360px;
+  max-width: calc(100% - 2 * var(--hq-pad));
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.3);
+}
+.lite .garage[data-room="off"] .tour {
+  position: static;
+  margin: 24px var(--hq-pad) 0;
+  box-shadow: none;
+}
+.lite .garage-control.touring {
+  outline: 2px solid #f5b62a;
+  outline-offset: 5px;
+  background: rgba(245, 182, 42, 0.2);
+  color: var(--ink);
+}
+.lite .garage[data-touring] .garage-figures,
+.lite .garage[data-touring] .garage-today {
+  opacity: 0.4;
+}
+/* The part of the workbench the tour is explaining. */
+.lite .garage[data-tour-part="time"] [data-tour="time"],
+.lite .garage[data-tour-part="journal"] [data-tour="journal"],
+.lite .garage[data-tour-part="kind"] [data-tour="kind"],
+.lite .garage[data-tour-part="lapse"] [data-tour="lapse"],
+.lite .garage[data-tour-part="rules"] [data-tour="rules"] {
+  outline: 3px solid #f5b62a;
+  outline-offset: 6px;
+  border-radius: 2px;
+}
+
+/* The panel: what an object opens, read like a page. It scrolls on its own. */
+.lite .garage-panel {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 24px clamp(22px, 2.6vw, 38px) 56px;
+  background: var(--bg);
+  color: var(--ink);
+  border-left: 1px solid var(--hq-rule);
+  font-size: 1.2rem;
+  line-height: 1.4;
+}
+.lite .garage-panel[hidden],
+.lite .garage-panel-body[hidden],
+.lite .pack-stage[hidden] {
+  display: none;
+}
+.lite .garage-panel:focus {
+  outline: none;
+}
+.lite .garage-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.lite .garage-panel-head h2 {
+  margin: 0;
+  font-size: 2rem;
+}
+.lite .garage-panel-head .text-link {
+  font-size: 1.05rem;
+}
+.lite .garage-panel-body.stack {
+  gap: 20px;
+}
+/* A section's heading, with its colon. */
+.lite .garage-panel h3 {
+  margin: 12px 0 0;
+  font-size: 1.75rem;
+}
+.lite .garage-panel h3::after {
+  content: ":";
+}
+.lite .garage-panel .small {
+  font-size: 1.05rem;
+}
+/* Fields: a quiet label over a filled box. */
+.lite .garage-panel .field-label,
+.lite .garage-panel .field-hint,
+.lite .garage-panel .field-error {
+  font-size: 1.05rem;
+}
+.lite .garage-panel .field-hint {
+  color: var(--hq-label);
+}
+.lite .garage-panel .input,
+.lite .garage-panel .textarea,
+.lite .garage-panel .select {
+  padding: 12px 14px;
+  background: var(--hq-ground);
+  font-size: 1.1rem;
+}
+.lite .garage-panel .button {
+  font-size: 1.2rem;
+  padding: 10px 24px;
+}
+/* A table: a filled head over ruled rows. */
+.lite .garage-panel .table {
+  border: 1px solid var(--hq-rule);
+  font-size: 1.05rem;
+}
+.lite .garage-panel .table th,
+.lite .garage-panel .table td {
+  padding: 12px 14px;
+  vertical-align: middle;
+}
+.lite .garage-panel .table th {
+  background: var(--hq-ground);
+  white-space: nowrap;
+}
+.lite .garage-panel .table tbody tr:last-child td {
+  border-bottom: 0;
+}
+/* Records: a ship, a project. Each is a ruled card; a project list is one card with a row for each. */
+.lite .records {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lite .record {
+  display: grid;
+  border: 1px solid var(--hq-rule);
+}
+.lite .record-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 16px 20px;
+  background: var(--hq-ground);
+  border-bottom: 1px solid var(--hq-rule);
+  text-transform: uppercase;
+  font-size: 1.3rem;
+}
+.lite .record-state {
+  font-size: 1.05rem;
+  white-space: nowrap;
+}
+.lite .record-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 24px;
+  margin: 0;
+  padding: 18px 20px;
+}
+.lite .record-facts dt,
+.lite .meter-label {
+  font-size: 1.05rem;
+  text-transform: uppercase;
+  color: var(--hq-label);
+}
+.lite .record-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.lite .record-plain {
+  gap: 4px;
+  padding: 16px 20px;
+  background: var(--hq-ground);
+}
+.lite .record-title,
+.lite .board-row strong {
+  font-weight: 400;
+  font-size: 1.3rem;
+  text-transform: uppercase;
+}
+.lite .records:has(> .board-row) {
+  gap: 0;
+}
+.lite .board-row {
+  justify-items: start;
+  gap: 6px;
+  padding: 18px 20px;
+}
+.lite .board-row + .board-row {
+  border-top: 0;
+}
+.lite .board-row[data-active] {
+  background: var(--hq-ground);
+}
+.lite .board-row .small {
+  color: var(--hq-label);
+}
+.lite .board-row .button {
+  margin-top: 6px;
+}
+.lite .garage-panel .table-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  text-transform: uppercase;
+  font-size: 1.05rem;
+  color: var(--hq-label);
+}
+.lite .garage-panel .table-or::before,
+.lite .garage-panel .table-or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--hq-rule);
+}
+/* A meter with its label and count on the line above it. */
+.lite .meter-row {
+  display: grid;
+  gap: 10px;
+}
+.lite .meter-row p {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+}
+.lite .garage-panel [data-testid="lite-today-detail"] {
+  font-size: inherit;
+}
+/* The shelf: a ruled list, what is still locked set back. */
+.lite .shelf-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--hq-rule);
+}
+.lite .shelf-items li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hq-rule);
+  font-size: 1.3rem;
+  color: var(--hq-label);
+}
+.lite .shelf-items li[data-earned] {
+  color: var(--ink);
+}
+/* The room's condition as seven steps. */
+.lite .room-steps {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+}
+.lite .room-steps span {
+  height: 26px;
+  background: var(--hq-ground);
+  border: 1px solid var(--hq-rule);
+}
+.lite .room-steps span[data-on] {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.lite .jar-figures {
+  display: flex;
+  gap: 48px;
+  margin: 0;
+}
+.lite .jar-figures dt {
+  font-size: 1.05rem;
+  text-transform: uppercase;
+  color: var(--hq-label);
+}
+.lite .jar-figures dd {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.1;
+}
+
+/* The packing table: one stage at a time. */
+.lite .pack-steps {
+  display: flex;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: pack;
+  border: 1px solid var(--line-strong);
+}
+.lite .pack-steps li {
+  flex: 1;
+  counter-increment: pack;
+  padding: 7px 10px;
   font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  padding: 2px 8px;
-  border: 1px solid currentColor;
+  color: var(--ink-faint);
+  border-left: 1px solid var(--line-strong);
 }
-.lite .shop-status.fulfilled {
-  color: var(--success);
+.lite .pack-steps li:first-child {
+  border-left: 0;
 }
-.lite .shop-status.refunded {
+.lite .pack-steps li::before {
+  content: counter(pack) ". ";
+}
+.lite .pack-steps li.done {
   color: var(--ink-muted);
+}
+.lite .pack-steps li.current {
+  background: var(--ink);
+  color: var(--bg);
+}
+.lite .pack-stage {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.lite .pack-stage legend {
+  padding: 0;
+  font-size: var(--text-lg);
+}
+.lite .pack-contents {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px dashed var(--line-strong);
+}
+.lite .pack-contents dt {
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+.lite .pack-contents dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.lite .pack-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
 }

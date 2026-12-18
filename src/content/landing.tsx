@@ -2,9 +2,14 @@
 // What the page says about Fellows Lite and Hack Club lives in ./compare.ts, shared with the Lite page.
 import type { AccordionEntry } from "@/components/Accordion";
 import type { LandingPhoto, LandingStep } from "@/components/landing/sections";
+import { DEADLINE_LABEL, DEADLINE_LOWER } from "@/lib/applications/deadline";
 import { ACCEPTANCE_RATE, whatIsHackClub } from "./compare";
 
-export const eyebrow = `Ten weeks. Funded. ${ACCEPTANCE_RATE} acceptance rate.`;
+/** Shown above the headline while applications are open. */
+export const eyebrow = `Apply by ${DEADLINE_LABEL}. Ten weeks. Funded. ${ACCEPTANCE_RATE} acceptance rate.`;
+
+/** Shown instead once the deadline has passed. */
+export const closedEyebrow = `Applications closed ${DEADLINE_LABEL}. Ten weeks. Funded. ${ACCEPTANCE_RATE} acceptance rate.`;
 
 export const description =
   "nine weeks online with a cohort, a mentor and funding. then one week in san francisco, pitching what you built to real investors.";
@@ -34,7 +39,7 @@ export const howItWorks: LandingStep[] = [
   {
     eyebrow: "To apply",
     title: "A project + 2 hours™ per person",
-    body: "pick a project you have worked on, record a one-minute video, and apply. new to Hack Club? ask for financial aid instead.",
+    body: `pick a project you have worked on, record a one-minute video, and apply. new to Hack Club? ask for financial aid instead. applications close ${DEADLINE_LOWER}.`,
   },
   {
     eyebrow: "Weeks 1–9",
@@ -52,6 +57,10 @@ export const faq: AccordionEntry[] = [
   {
     question: "What is Fellows Fund™?",
     answer: "a ten-week program from Hack Club that backs teenage hackers: nine weeks online with funding and a mentor, then one week in san francisco pitching to investors.",
+  },
+  {
+    question: "When is the deadline?",
+    answer: `applications close ${DEADLINE_LOWER}. after that the form is closed and we can't take late applications, so don't leave it to the last minute.`,
   },
   {
     question: "How selective is it?",

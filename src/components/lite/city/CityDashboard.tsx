@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { Component, useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { CITY_COOKIE } from "@/lib/lite/city/places";
 import { useTourPlace } from "../Tour";
-import { FrameContext, type CityFrame, type Spot } from "./frame";
+import { FrameContext, SpotContext, type CityFrame, type Spot } from "./frame";
 import { useCityGate } from "./gate";
 
 // Loaded only once the gate passes, so a phone never requests the 3D code.
@@ -78,7 +78,7 @@ export function CityDashboard({ hint = false, children }: { hint?: boolean; chil
             </div>
           </CityBoundary>
         )}
-        {children}
+        <SpotContext.Provider value={lit}>{children}</SpotContext.Provider>
       </div>
     </FrameContext.Provider>
   );

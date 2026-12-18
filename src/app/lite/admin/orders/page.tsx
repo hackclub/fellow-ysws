@@ -37,7 +37,7 @@ export default async function LiteAdminOrdersPage({ searchParams }: Props) {
                 <th>Buyer</th>
                 <th>Status</th>
                 <th>Ordered</th>
-                <th>Coins</th>
+                <th>Alt coins</th>
               </tr>
             </thead>
             <tbody>
@@ -46,6 +46,7 @@ export default async function LiteAdminOrdersPage({ searchParams }: Props) {
                   <td>
                     <Link href={`/admin/orders/${o.id}`} className="text-link">
                       {o.itemName}
+                      {o.quantity > 1 && ` × ${o.quantity}`}
                     </Link>
                   </td>
                   <td>{o.buyerName}</td>
