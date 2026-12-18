@@ -8,7 +8,10 @@ test("landing page shows every section in order and leads to apply", async ({ pa
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("We back teenage hackers like you.");
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  await expect(page.locator(".landing-hero .landing-eyebrow").first()).toHaveText("Apply by January 15 at 11:59 pm EST. Ten weeks. Funded. 5% acceptance rate.");
+  await expect(page.locator(".landing-hero .landing-eyebrow").first()).toHaveText("Ten weeks. Funded. 5% acceptance rate.");
+  // The deadline sits under the buttons, above the Slack pill.
+  await expect(page.locator(".landing-actions + [data-testid=hero-deadline] + div [data-testid=slack-pill]")).toBeVisible();
+  await expect(page.getByTestId("hero-deadline")).toHaveText("Apply by January 15 at 11:59 pm EST.");
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Why Fellows?", "How it works:", "Fund or Lite?", "Who is behind this?", "Asked and answered:", "Ready?"]);
   await expect(page.getByTestId("hero-photo")).toHaveAttribute("src", "/fellows/san-francisco.jpeg");
   await expect.poll(() => page.getByTestId("hero-photo").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
