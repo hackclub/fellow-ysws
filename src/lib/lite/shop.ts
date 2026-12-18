@@ -88,7 +88,7 @@ export async function saveShopItem(input: ItemInput, picture: File | null, now: 
   if (!name) errors.name = "give the item a name";
   else if (name.length > MAX_NAME) errors.name = `keep the name under ${MAX_NAME} characters`;
   if (description.length > MAX_DESCRIPTION) errors.description = `keep the description under ${MAX_DESCRIPTION} characters`;
-  if (price === null) errors.price = "enter a price in coins above zero, like 25 or 12.50";
+  if (price === null) errors.price = "enter a price in alt coins above zero, like 25 or 12.50";
   if (!stock.ok) errors.stock = "enter how many are left as a whole number, or leave it blank for unlimited";
   if (input.id !== undefined && !uuid(input.id)) errors.form = "that item doesn't exist";
   if (Object.keys(errors).length || price === null || !stock.ok) return { ok: false, errors };
@@ -122,10 +122,20 @@ export async function setItemOnSale(id: string, onSale: boolean, now: Date = new
 
 // --- Buying ---
 
+/** The most of one item a single order can hold. */
+export const MAX_QUANTITY = 10;
+
+/** How many of an item this buyer could order right now: what stock, their coins and the cap all allow. Zero when they can't afford one. */
+export function buyable(item: { price: number; stock: number | null }, balance: number): number {
+  return Math.max(0, Math.min(MAX_QUANTITY, item.stock ?? MAX_QUANTITY, Math.floor(balance / item.price)));
+}
+
 export type PurchaseInput = {
   itemId: string;
-  /** The price the buyer was shown on the confirmation page, in hundredths. */
+  /** The price of one, as the buyer was shown it on the confirmation page, in hundredths. */
   shownPrice: number;
+  /** How many to buy. One when left out. */
+  quantity?: number;
   /** The address Hack Club Auth returned during this checkout. */
   address: PostalAddress | null;
   /** Made once per checkout: a second purchase with the same token returns the first order. */
@@ -136,18 +146,21 @@ export type PurchaseResult =
   | { ok: true; orderId: string }
   | { ok: false; reason: "not_participant" | "no_address" | "gone" | "removed" | "out_of_stock" }
   | { ok: false; reason: "price_changed"; price: number }
+  | { ok: false; reason: "too_many"; left: number }
   | { ok: false; reason: "short"; short: number };
 
 /**
- * Buys one unit of an item with paid coins. Runs under the participant's lock, so however many
+ * Buys one or more of an item with paid coins, as one order. Runs under the participant's lock, so however many
  * purchases arrive at once the balance is rechecked for each and can't be overspent; the item row is
- * locked too, so the last unit of stock is sold once.
+ * locked too, so the last unit of stock is sold once. `price` on the order is the total paid.
  */
 export async function placeOrder(user: { id: string }, input: PurchaseInput, now: Date = new Date()): Promise<PurchaseResult> {
   if (!(await getParticipant(user.id))) return { ok: false, reason: "not_participant" };
   if (!shippable(input.address)) return { ok: false, reason: "no_address" };
   const address = input.address;
   if (!uuid(input.itemId) || !input.token) return { ok: false, reason: "gone" };
+  const quantity = input.quantity ?? 1;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) return { ok: false, reason: "gone" };
 
   return db().transaction(async (tx): Promise<PurchaseResult> => {
     await lockParticipant(tx, user.id);
@@ -159,17 +172,20 @@ export async function placeOrder(user: { id: string }, input: PurchaseInput, now
     if (!item.onSale) return { ok: false, reason: "removed" };
     if (item.price !== input.shownPrice) return { ok: false, reason: "price_changed", price: item.price };
     if (item.stock !== null && item.stock <= 0) return { ok: false, reason: "out_of_stock" };
+    if (item.stock !== null && item.stock < quantity) return { ok: false, reason: "too_many", left: item.stock };
+    const total = item.price * quantity;
     const balance = await balanceOf(tx, user.id);
-    if (balance < item.price) return { ok: false, reason: "short", short: item.price - balance };
+    if (balance < total) return { ok: false, reason: "short", short: total - balance };
 
-    if (item.stock !== null) await tx.update(liteShopItems).set({ stock: item.stock - 1 }).where(eq(liteShopItems.id, item.id));
+    if (item.stock !== null) await tx.update(liteShopItems).set({ stock: item.stock - quantity }).where(eq(liteShopItems.id, item.id));
     const id = randomUUID();
     await tx.insert(liteShopOrders).values({
       id,
       userId: user.id,
       itemId: item.id,
       itemName: item.name,
-      price: item.price,
+      price: total,
+      quantity,
       addressEnc: encrypt(address, orderBinding(id)),
       checkoutToken: input.token,
       createdAt: now,
@@ -189,8 +205,10 @@ export type OrderView = {
   id: string;
   itemId: string;
   itemName: string;
-  /** What was paid, in hundredths. */
+  /** What was paid for the whole order, in hundredths. */
   price: number;
+  /** How many of the item the order is for. */
+  quantity: number;
   status: OrderStatus;
   address: PostalAddress;
   createdAt: Date;
@@ -203,6 +221,7 @@ const orderView = (r: OrderRow): OrderView => ({
   itemId: r.itemId,
   itemName: r.itemName,
   price: r.price,
+  quantity: r.quantity,
   status: r.status,
   address: decrypt<PostalAddress>(r.addressEnc, orderBinding(r.id)),
   createdAt: r.createdAt,
@@ -279,7 +298,7 @@ export async function fulfilOrder(orderId: string, now: Date = new Date()): Prom
 
 /**
  * Admin only. Refunds a waiting or fulfilled order, once: the price paid stops counting against the
- * buyer's balance, and a counted item gets its unit back.
+ * buyer's balance, and a counted item gets its units back.
  */
 export async function refundOrder(orderId: string, now: Date = new Date()): Promise<OrderActionResult> {
   const admin = await assertLiteAdmin();
@@ -289,11 +308,11 @@ export async function refundOrder(orderId: string, now: Date = new Date()): Prom
       .update(liteShopOrders)
       .set({ status: "refunded", refundedAt: now, refundedByUserId: admin.id })
       .where(and(eq(liteShopOrders.id, orderId), ne(liteShopOrders.status, "refunded")))
-      .returning({ itemId: liteShopOrders.itemId });
+      .returning({ itemId: liteShopOrders.itemId, quantity: liteShopOrders.quantity });
     if (!refunded.length) return { ok: false, error: "that order doesn't exist or was already refunded" };
     await tx
       .update(liteShopItems)
-      .set({ stock: sql`${liteShopItems.stock} + 1` })
+      .set({ stock: sql`${liteShopItems.stock} + ${refunded[0].quantity}` })
       .where(and(eq(liteShopItems.id, refunded[0].itemId), sql`${liteShopItems.stock} IS NOT NULL`));
     return { ok: true };
   });

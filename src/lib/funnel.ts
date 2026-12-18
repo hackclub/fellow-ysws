@@ -51,6 +51,16 @@ export async function recordFunnelEvent(
     .onConflictDoNothing({ target: funnelEvents.dedupeKey });
 }
 
+/** Whether this person already has an event for the step, under their own id or one linked at sign-in. */
+export async function hasFunnelEvent(step: FunnelStep, userId: string): Promise<boolean> {
+  const [row] = await db()
+    .select({ id: funnelEvents.id })
+    .from(funnelEvents)
+    .where(and(eq(funnelEvents.step, step), eq(funnelEvents.userId, userId)))
+    .limit(1);
+  return !!row;
+}
+
 /** Attributes a visitor's earlier anonymous events to them once they sign in. */
 export async function linkAnonToUser(anonId: string, userId: string) {
   await db()

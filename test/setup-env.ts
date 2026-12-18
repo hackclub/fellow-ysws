@@ -22,6 +22,7 @@ Object.assign(process.env, {
   UNIFIED_APP_NAME: "",
   UNIFIED_TABLE_NAME: "",
   UNIFIED_EMAIL_FIELD: "",
+  UNIFIED_PROGRAM_FIELD: "",
   // Never the real Slack: test/fake-providers.ts answers this host.
   SLACK_API_URL: "https://slack.test/api",
   SLACK_USER_TOKEN: "xoxp-test",

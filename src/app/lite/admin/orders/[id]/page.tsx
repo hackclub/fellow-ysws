@@ -12,7 +12,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<str
 const fmt = (d: Date) => d.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 const DONE: Record<string, string> = {
   fulfilled: "marked fulfilled.",
-  refunded: "refunded. the coins are back in the buyer's balance.",
+  refunded: "refunded. the alt coins are back in the buyer's balance.",
   refused: "that didn't work. the order may already have been fulfilled or refunded.",
 };
 
@@ -30,7 +30,10 @@ export default async function LiteAdminOrderPage({ params, searchParams }: Props
           All orders
         </Link>
       </p>
-      <h1 style={{ fontSize: "2rem" }}>{order.itemName}</h1>
+      <h1 style={{ fontSize: "2rem" }}>
+        {order.itemName}
+        {order.quantity > 1 && ` × ${order.quantity}`}
+      </h1>
       {done && (
         <p className="notice" role="status">
           {done}
@@ -45,8 +48,10 @@ export default async function LiteAdminOrderPage({ params, searchParams }: Props
             {order.buyerName}
           </Link>
         </dd>
+        <dt>Quantity</dt>
+        <dd data-testid="lite-admin-order-quantity">{order.quantity}</dd>
         <dt>Paid</dt>
-        <dd>{formatCoins(order.price)} coins</dd>
+        <dd>{formatCoins(order.price)} alt coins</dd>
         <dt>Ordered</dt>
         <dd>{fmt(order.createdAt)}</dd>
         <dt>Ship to</dt>
@@ -85,14 +90,14 @@ export default async function LiteAdminOrderPage({ params, searchParams }: Props
           <form action={refundOrderAction}>
             <input type="hidden" name="orderId" value={order.id} />
             <SubmitOnce className="button quiet" pendingLabel="Refunding…">
-              Refund {formatCoins(order.price)} coins
+              Refund {formatCoins(order.price)} alt coins
             </SubmitOnce>
           </form>
         </div>
       )}
       {order.status === "fulfilled" && (
         <p className="small muted" role="note" data-testid="lite-admin-refund-warning">
-          this order has already been sent. refunding returns the coins anyway; it doesn&apos;t bring the item back.
+          this order has already been sent. refunding returns the alt coins anyway; it doesn&apos;t bring the item back.
         </p>
       )}
     </div>

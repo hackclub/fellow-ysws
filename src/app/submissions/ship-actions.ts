@@ -24,8 +24,9 @@ async function currentUser() {
 export async function addMyHoursAction(_prev: ShipState, form: FormData): Promise<ShipState> {
   const user = await currentUser();
   if (!user) return expired;
-  const project = form.get("hackatimeProject");
-  const r = await addMyHours(user, typeof project === "string" ? project : "", await readHackatimeToken(user.id));
+  // Every project ticked: their hours are added together.
+  const picked = form.getAll("hackatimeProject").filter((v): v is string => typeof v === "string");
+  const r = await addMyHours(user, picked, await readHackatimeToken(user.id));
   if (!r.ok) return { errors: r.errors };
   redirect("/submissions?ship=hours#ship");
 }

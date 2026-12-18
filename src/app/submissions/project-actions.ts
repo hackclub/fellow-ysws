@@ -23,7 +23,7 @@ export async function savePartnerProjectAction(_prev: PartnerProjectState, form:
     return typeof v === "string" ? v : undefined;
   };
   const input: PartnerProjectInput = {
-    hackatimeProject: s("hackatimeProject"),
+    hackatimeProjects: form.getAll("hackatimeProject").filter((v): v is string => typeof v === "string"),
     codeUrl: s("codeUrl"),
     playableUrl: s("playableUrl"),
     description: s("description"),

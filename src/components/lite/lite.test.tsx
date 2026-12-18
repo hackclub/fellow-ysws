@@ -36,7 +36,8 @@ describe("LiteShell", () => {
   });
 
   it("has no navigation bar once signed in: every page inside has only the way back to the city", () => {
-    for (const path of ["/hq", "/projects", "/projects/new", "/admin"]) {
+    // A participant's own project pages keep the link; the public ones have a frame of their own (below).
+    for (const path of ["/projects/new", "/projects/0b0e7a52-6f0c-4c58-9d0f-3f1f0c8a2b11", "/admin"]) {
       const { unmount } = shell(true, path);
       expect(document.querySelector("header")).toBeNull();
       expect(mainLinks()).toEqual([["← Back to the city", "/dashboard"]]);
@@ -44,9 +45,9 @@ describe("LiteShell", () => {
     }
   });
 
-  it("puts nothing above the city itself, the join step or the shop", () => {
-    // The shop carries its own way back in its bar.
-    for (const path of ["/dashboard", "/join", "/shop", "/shop/orders"]) {
+  it("puts nothing above the city itself, the join step, the shop or the garage", () => {
+    // The shop carries its own way back in its bar, and the garage's way back is its door.
+    for (const path of ["/dashboard", "/join", "/shop", "/shop/orders", "/hq"]) {
       const { unmount } = shell(true, path);
       expect(document.querySelector("header")).toBeNull();
       expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
@@ -54,12 +55,24 @@ describe("LiteShell", () => {
     }
   });
 
-  it("keeps the site's navigation on the home page, and for visitors on every page", () => {
+  it("leaves the public project pages to their own frame, signed in or not", () => {
+    for (const signedIn of [true, false]) {
+      for (const path of ["/projects", "/p/tiny-synth-a1b2c3"]) {
+        const { unmount } = shell(signedIn, path);
+        expect(document.querySelector("header")).toBeNull();
+        expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+        expect(screen.queryByRole("link", { name: /Back to the city/ })).toBeNull();
+        unmount();
+      }
+    }
+  });
+
+  it("keeps the site's navigation on the home page, and for visitors everywhere but the public project pages", () => {
     shell(true, "/").unmount();
     shell(true, "/");
     expect(mainLinks().map(([text]) => text)).toEqual(["How it works", "Lite or Fund?", "FAQ", "Dashboard", "Shop"]);
     document.body.innerHTML = "";
-    shell(false, "/projects");
+    shell(false, "/projects/new");
     expect(mainLinks().map(([text]) => text)).toContain("Sign in");
   });
 
@@ -84,17 +97,17 @@ describe("Fund navigation and footer", () => {
 
 describe("TodayProgress", () => {
   it("shows each source against 30 minutes and what today would earn", () => {
-    render(<TodayProgress streak={5} todayProductive={false} todayMultiplier={105} totals={{ hackatimeSeconds: 600, lapseSeconds: 0 }} />);
-    expect(screen.getByText("Hackatime: 10 of 30 minutes")).toBeInTheDocument();
-    expect(screen.getByText("Lapse: 0 of 30 minutes")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "Hackatime" })).toHaveAttribute("aria-valuenow", "33");
-    expect(screen.getByTestId("lite-today")).toHaveTextContent(/makes today count at 1\.05x and keeps your 5-day streak/);
-    expect(screen.getByTestId("lite-today")).toHaveTextContent(/aren't added together/);
+    render(<TodayProgress streak={5} todayProductive={false} todayMultiplier={105} totals={{ technicalSeconds: 600, businessSeconds: 0 }} />);
+    expect(screen.getByText("Technical: 10 of 30 minutes")).toBeInTheDocument();
+    expect(screen.getByText("Business: 0 of 30 minutes")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Technical" })).toHaveAttribute("aria-valuenow", "33");
+    expect(screen.getByTestId("lite-today-detail")).toHaveTextContent(/makes today count at 1\.05x and keeps your 5-day streak/);
+    expect(screen.getByTestId("lite-today-detail")).toHaveTextContent(/aren't added together/);
   });
 
   it("says so once today counts, and caps the meter", () => {
-    render(<TodayProgress streak={6} todayProductive todayMultiplier={105} totals={{ hackatimeSeconds: 5400, lapseSeconds: 1200 }} />);
-    expect(screen.getByTestId("lite-today")).toHaveTextContent(/today counts: it earns 1\.05x\. your 6-day streak is safe/);
-    expect(screen.getByRole("progressbar", { name: "Hackatime" })).toHaveAttribute("aria-valuenow", "100");
+    render(<TodayProgress streak={6} todayProductive todayMultiplier={105} totals={{ technicalSeconds: 5400, businessSeconds: 1200 }} />);
+    expect(screen.getByTestId("lite-today-detail")).toHaveTextContent(/today counts: it earns 1\.05x\. your 6-day streak is safe/);
+    expect(screen.getByRole("progressbar", { name: "Technical" })).toHaveAttribute("aria-valuenow", "100");
   });
 });

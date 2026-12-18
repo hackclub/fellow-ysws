@@ -1,9 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
 import { db, type Db } from "@/db";
-import { liteDays, liteLapseEntries, liteShips } from "@/db/schema";
+import { liteDays, liteLapseEntries, liteLapseTime, liteShips } from "@/db/schema";
 import { validateShip, type ShipContent, type ShipInput, type ShipStatus } from "@/lib/applications/shared";
+import { loadUser } from "@/lib/auth/session";
 import { decrypt, encrypt } from "@/lib/crypto";
 import type { Tx } from "@/lib/locks";
 import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
@@ -14,7 +15,7 @@ import { syncHackatime } from "./log";
 import { getParticipant } from "./participants";
 import { ownedProject } from "./projects";
 import { loadState, type DayPrice, type LiteState } from "./state";
-import { addDays, type Day } from "./time";
+import { addDays, dayOf, type Day } from "./time";
 
 type Conn = Db | Tx;
 type ShipRow = typeof liteShips.$inferSelect;
@@ -23,6 +24,10 @@ export type LiteShipErrors = Partial<Record<"codeUrl" | "playableUrl" | "descrip
 export type SaveShipResult = { ok: true; status: ShipStatus; number: number | null } | { ok: false; errors: LiteShipErrors };
 
 export const NOTHING_TO_PAY = "there are no complete days to pay yet. today's work goes into your next ship";
+/** Ari, which reviews ships, needs the maker's Slack id and email (docs/ari.md). */
+export const NO_SLACK_ID =
+  "your hack club account didn't share a slack id with us, and reviewers need one. sign out, sign in again and include your slack id when hack club auth asks what to share. your draft is saved";
+export const NO_EMAIL = "your hack club account didn't share an email with us, and reviewers need one. sign out and sign in again, sharing your email. your draft is saved";
 export const SHIP_IN_REVIEW = "a ship of this project is still under review. you can submit again once it's decided";
 
 const contentOf = (row: ShipRow) => decrypt<ShipContent>(row.contentEnc, shipBinding("content_enc", row.id));
@@ -32,12 +37,13 @@ const byNumberDesc = (a: ShipRow, b: ShipRow) => (b.number ?? 0) - (a.number ?? 
 export const coverable = (state: LiteState, projectId: string): DayPrice[] =>
   state.unpaidOf(projectId).filter((d) => d.day < state.today && d.shipId === null);
 
-const seconds = (days: DayPrice[]) => days.reduce((sum, d) => sum + d.hackatimeSeconds + d.lapseSeconds, 0);
+const seconds = (days: DayPrice[]) => days.reduce((sum, d) => sum + d.seconds, 0);
 
 /**
  * Saves the owner's ship, or submits it when `submit` is set. Submitting re-reads Hackatime with
  * the owner's own token, then covers every unpaid complete day (never today) and locks those days
- * and their Lapse entries until the ship is decided.
+ * and their Lapse entries until the ship is decided. A submitted ship is left due for sending to
+ * Ari: the caller runs `deliverDue` once this has returned.
  */
 export async function saveLiteShip(
   user: { id: string },
@@ -61,6 +67,9 @@ export async function saveLiteShip(
 
   return cleanupScreenshot(prepared.uploaded, async (): Promise<SaveShipResult> => {
     if (opts.submit) {
+      const owner = await loadUser(user.id);
+      if (!owner?.slackId) return { ok: false, errors: { form: NO_SLACK_ID } };
+      if (!owner.email) return { ok: false, errors: { form: NO_EMAIL } };
       const sync = await syncHackatime(user, opts.hackatimeToken, now);
       if (!sync.ok) {
         return {
@@ -93,7 +102,8 @@ export async function saveLiteShip(
 
       if (rows.some((r) => r.status === "submitted")) return { ok: false, errors: { form: SHIP_IN_REVIEW } };
       const state = await loadState(tx, participant, now);
-      if (seconds(coverable(state, project.id)) <= 0) return { ok: false, errors: { form: NOTHING_TO_PAY } };
+      const covering = coverable(state, project.id);
+      if (seconds(covering) <= 0) return { ok: false, errors: { form: NOTHING_TO_PAY } };
 
       const number = open?.number ?? Math.max(0, ...rows.map((r) => r.number ?? 0)) + 1;
       const submitted = {
@@ -106,6 +116,16 @@ export async function saveLiteShip(
         decidedAt: null,
         decidedByUserId: null,
         updatedAt: now,
+        // What Ari is asked to approve, frozen here, and a fresh outbox entry: this submission hasn't been sent anywhere yet.
+        claimedTechnicalSeconds: covering.reduce((sum, d) => sum + d.technicalSeconds, 0),
+        approvedTechnicalSeconds: null,
+        ariShipId: null,
+        ariSentAt: null,
+        ariAttempts: 0,
+        ariNextAttemptAt: now,
+        ariError: null,
+        ariFlag: null,
+        ariFlagAt: null,
       };
       if (open) await tx.update(liteShips).set(submitted).where(eq(liteShips.id, id));
       else await tx.insert(liteShips).values({ id, projectId: project.id, ...submitted });
@@ -114,10 +134,29 @@ export async function saveLiteShip(
         .update(liteDays)
         .set({ shipId: id })
         .where(and(eq(liteDays.projectId, project.id), isNull(liteDays.shipId), lt(liteDays.day, state.today)));
+      // Entries written before today, and any entry whose recording carries time on a covered day,
+      // whenever it was written: the reviewer can act on everything that affects the days being paid.
+      const onCoveredDays = tx.select({ id: liteLapseTime.entryId }).from(liteLapseTime).where(lt(liteLapseTime.day, state.today));
       await tx
         .update(liteLapseEntries)
         .set({ shipId: id })
-        .where(and(eq(liteLapseEntries.projectId, project.id), isNull(liteLapseEntries.shipId), lt(liteLapseEntries.day, state.today)));
+        .where(
+          and(
+            eq(liteLapseEntries.projectId, project.id),
+            isNull(liteLapseEntries.shipId),
+            or(lt(liteLapseEntries.day, state.today), inArray(liteLapseEntries.id, onCoveredDays)),
+          ),
+        );
+      // A business review done before the ship was sent back still stands, unless this submit covers business work written
+      // since. Entries are dated the day they are written, so anything dated on or after the day of the review counts as since.
+      if (open?.businessReviewedAt) {
+        const [newer] = await tx
+          .select({ id: liteLapseEntries.id })
+          .from(liteLapseEntries)
+          .where(and(eq(liteLapseEntries.shipId, id), eq(liteLapseEntries.kind, "business"), gte(liteLapseEntries.day, dayOf(open.businessReviewedAt, participant.timezone))))
+          .limit(1);
+        if (newer) await tx.update(liteShips).set({ businessReviewedAt: null, businessReviewedByUserId: null }).where(eq(liteShips.id, id));
+      }
       return { ok: true, status: "submitted", number };
     });
   });
@@ -131,12 +170,17 @@ export type LiteShipView = {
   screenshotUrl: string | null;
   submittedAt: Date | null;
   throughDay: Day | null;
-  /** The reviewer's note or rejection message. Never the internal justification. */
+  /** The reviewer's note: what to change, why it was rejected, or what came with an approval. Never the internal justification. */
   message: string | null;
   days: number;
   seconds: number;
-  /** Paid coins for an approved ship; what it would pay while under review. Hundredths. */
+  /** What the ship's days are worth: paid coins for an approved ship, what it would pay while under review. Hundredths. */
   coins: number;
+  /** The technical time the ship asked for, and what Ari approved when that was less. Null on ships from before Ari reviewed them. */
+  claimedTechnicalSeconds: number | null;
+  approvedTechnicalSeconds: number | null;
+  /** Coins of an approved ship that aren't paid yet: its business time, still being reviewed. */
+  businessPending: number;
 };
 
 export type ShipFormView = {
@@ -177,6 +221,9 @@ export async function projectShips(conn: Conn, state: LiteState, projectId: stri
         days: mine.length,
         seconds: seconds(mine),
         coins: mine.reduce((sum, d) => sum + d.coins, 0),
+        claimedTechnicalSeconds: r.claimedTechnicalSeconds,
+        approvedTechnicalSeconds: r.approvedTechnicalSeconds,
+        businessPending: r.status === "approved" ? mine.reduce((sum, d) => sum + d.pendingCoins, 0) : 0,
       };
   });
 
@@ -200,23 +247,39 @@ export async function projectShips(conn: Conn, state: LiteState, projectId: stri
   };
 }
 
-export type Payout = { shipId: string; projectId: string; number: number; paidAt: Date; days: number; coins: number };
+export type Payout = { shipId: string; projectId: string; number: number; paidAt: Date; days: number; coins: number; part: "technical" | "business" | "all" };
 
-/** The participant's payouts, one per approved ship, newest first. */
+/**
+ * The participant's payouts, newest first: one per approved ship, and a second one for a ship whose
+ * business time was paid later than its technical time.
+ */
 export async function payoutHistory(conn: Conn, state: LiteState): Promise<Payout[]> {
-  const byShip = new Map<string, { projectId: string; days: number; coins: number; paidAt: Date }>();
+  const byPayout = new Map<string, Omit<Payout, "number">>();
   for (const l of state.ledger) {
-    const p = byShip.get(l.shipId) ?? { projectId: l.projectId, days: 0, coins: 0, paidAt: l.createdAt };
+    const key = `${l.shipId}|${l.part}`;
+    const p = byPayout.get(key) ?? { shipId: l.shipId, projectId: l.projectId, days: 0, coins: 0, paidAt: l.createdAt, part: l.part };
     p.days += 1;
     p.coins += l.coins;
-    byShip.set(l.shipId, p);
+    byPayout.set(key, p);
   }
-  if (!byShip.size) return [];
+  if (!byPayout.size) return [];
   const rows = await conn
     .select({ id: liteShips.id, number: liteShips.number })
     .from(liteShips)
-    .where(inArray(liteShips.id, [...byShip.keys()]));
-  return rows
-    .map((r) => ({ shipId: r.id, number: r.number ?? 0, ...byShip.get(r.id)! }))
-    .sort((a, b) => b.paidAt.getTime() - a.paidAt.getTime());
+    .where(inArray(liteShips.id, [...new Set([...byPayout.values()].map((p) => p.shipId))]));
+  const numbers = new Map(rows.map((r) => [r.id, r.number ?? 0]));
+  return [...byPayout.values()].map((p) => ({ ...p, number: numbers.get(p.shipId) ?? 0 })).sort((a, b) => b.paidAt.getTime() - a.paidAt.getTime());
+}
+
+export type ShelvedShip = LiteShipView & { projectId: string };
+
+/** Every numbered ship of every project the participant owns, most recently submitted first. Drafts are left out. */
+export async function participantShips(conn: Conn, state: LiteState): Promise<ShelvedShip[]> {
+  const all: ShelvedShip[] = [];
+  // One after another: `conn` may be a transaction, which runs on a single connection.
+  for (const p of state.projects) {
+    const { history } = await projectShips(conn, state, p.id);
+    all.push(...history.map((s) => ({ ...s, projectId: p.id })));
+  }
+  return all.sort((a, b) => (b.submittedAt?.getTime() ?? 0) - (a.submittedAt?.getTime() ?? 0));
 }

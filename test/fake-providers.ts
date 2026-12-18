@@ -12,6 +12,10 @@ export const fake = {
   hackatimeDown: false,
   /** `${sub}|${project}` -> coding spans as [start, end] instants, for Fellows Lite's per-day read. */
   spans: new Map<string, [Date, Date][]>(),
+  /** sub -> every heartbeat Hackatime holds for them, as its heartbeats read returns them. */
+  heartbeats: new Map<string, { time: number; project: string; type: string; entity: string | null }[]>(),
+  /** Set to make only the heartbeats read fail, as if it timed out. */
+  heartbeatsDown: false,
   youtubeDown: false,
   /** Records created in the fake Airtable table, in order. */
   airtable: [] as { id: string; fields: Record<string, unknown> }[],
@@ -19,6 +23,8 @@ export const fake = {
   airtableFailStatus: null as number | null,
   /** The fake unified table: lowercase emails that have a record. Everyone else is new. */
   unifiedEmails: new Set<string>(),
+  /** What the program field holds on a person's record (lowercase email → cell). Only sent when asked for. */
+  unifiedPrograms: new Map<string, unknown>(),
   /** Set to make every unified lookup fail with this status until cleared. */
   unifiedFailStatus: null as number | null,
   /** Set to make every unified lookup throw, as if the network were down. */
@@ -43,6 +49,14 @@ export const fake = {
     historyCalls: [] as { channel: string; oldest: string }[],
     seq: 0,
   },
+  /** Fake Ari (docs/ari.md): every ship sent to it, and what it answers next. */
+  ari: {
+    requests: [] as { timestamp: string | null; signature: string | null; raw: string; body: Record<string, unknown> }[],
+    status: 202,
+    answer: { status: "accepted", id: "AR-1" } as Record<string, unknown>,
+    /** Set to make every send throw, as if Ari couldn't be reached. */
+    down: false,
+  },
   /** Scripts a reply from `user` in a DM channel, as if they typed it in Slack. */
   slackReply(channel: string, user: string, text: string) {
     const ts = `${++this.slack.seq}.0001`;
@@ -63,6 +77,7 @@ export const fake = {
       historyCalls: [],
       seq: 0,
     };
+    this.ari = { requests: [], status: 202, answer: { status: "accepted", id: "AR-1" }, down: false };
     this.youtubeDown = false;
     this.identities.clear();
     this.tokens.clear();
@@ -70,9 +85,12 @@ export const fake = {
     this.hackatimeIds.clear();
     this.hackatimeDown = false;
     this.spans.clear();
+    this.heartbeats.clear();
+    this.heartbeatsDown = false;
     this.airtable = [];
     this.airtableFailStatus = null;
     this.unifiedEmails.clear();
+    this.unifiedPrograms.clear();
     this.unifiedFailStatus = null;
     this.unifiedDown = false;
     this.unifiedMalformed = false;
@@ -94,6 +112,12 @@ async function handle(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   const url = new URL(req.url);
   const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
 
+  if (url.host === "ari.test") {
+    if (fake.ari.down) throw new TypeError("network down");
+    const raw = await req.text();
+    fake.ari.requests.push({ timestamp: req.headers.get("x-ari-timestamp"), signature: req.headers.get("x-ari-signature"), raw, body: JSON.parse(raw) as Record<string, unknown> });
+    return json(fake.ari.answer, fake.ari.status);
+  }
   if (url.pathname === "/oauth/token") {
     const form = new URLSearchParams(await req.text());
     const who = fake.identities.get(form.get("code") ?? "");
@@ -126,6 +150,15 @@ async function handle(input: RequestInfo | URL, init?: RequestInit): Promise<Res
       .map(([a, b]) => ({ start_time: a / 1000, end_time: b / 1000, duration: Math.round((b - a) / 1000) }));
     return json({ spans });
   }
+  if (url.pathname === "/api/v1/my/heartbeats") {
+    if (fake.hackatimeDown || fake.heartbeatsDown) return json({ error: "down" }, 503);
+    const who = fake.tokens.get(auth);
+    if (!who) return json({ error: "Unauthorized" }, 401);
+    const from = new Date(url.searchParams.get("start_time") ?? 0).getTime() / 1000;
+    const to = new Date(url.searchParams.get("end_time") ?? Date.now()).getTime() / 1000;
+    const heartbeats = (fake.heartbeats.get(who.sub) ?? []).filter((h) => h.time >= from && h.time <= to).sort((a, b) => a.time - b.time);
+    return json({ start_time: url.searchParams.get("start_time"), end_time: url.searchParams.get("end_time"), total_seconds: 0, heartbeats });
+  }
   if (url.pathname === "/api/v1/authenticated/me") {
     const who = fake.tokens.get(auth);
     if (!who) return json({ error: "Unauthorized" }, 401);
@@ -149,7 +182,12 @@ async function handle(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     const m = /^LOWER\(TRIM\(\{([^{}]+)\}\)\) = '((?:[^'\\]|\\.)*)'$/.exec(formula ?? "");
     if (!m) return json({ error: { type: "INVALID_FILTER_BY_FORMULA" } }, 422);
     const email = m[2].replace(/\\(.)/g, "$1");
-    return json({ records: fake.unifiedEmails.has(email) ? [{ id: "recUNIFIED0000001", fields: { [m[1]]: email } }] : [] });
+    const fields: Record<string, unknown> = { [m[1]]: email };
+    // Like Airtable: only the fields asked for come back, and an empty cell is left out.
+    for (const f of url.searchParams.getAll("fields[]")) {
+      if (f !== m[1] && fake.unifiedPrograms.has(email)) fields[f] = fake.unifiedPrograms.get(email);
+    }
+    return json({ records: fake.unifiedEmails.has(email) ? [{ id: "recUNIFIED0000001", fields }] : [] });
   }
   if (url.host === "airtable.test" && req.method === "POST" && /^\/v0\/[^/]+\/[^/]+$/.test(url.pathname)) {
     if (auth !== "pat-test") return json({ error: { type: "AUTHENTICATION_REQUIRED" } }, 401);

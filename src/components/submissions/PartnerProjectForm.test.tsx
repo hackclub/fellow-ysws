@@ -23,7 +23,7 @@ describe("PartnerProjectForm", () => {
 
   it("lets a 2-hour project be picked and enables save once complete", async () => {
     render(<PartnerProjectForm founderName="Ana" projects={projects} saved={null} />);
-    await userEvent.click(screen.getByRole("radio", { name: /side-thing/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /side-thing/ }));
     await userEvent.type(screen.getByLabelText("Code URL"), "https://github.com/ben/side-thing");
     await userEvent.type(screen.getByLabelText("Playable URL"), "https://side.example.com");
     await userEvent.type(screen.getByLabelText("Description"), "a thing");
@@ -45,7 +45,7 @@ describe("PartnerProjectForm", () => {
     render(<PartnerProjectForm founderName="Ana" projects={projects} saved={{ content, seconds: 7500 }} />);
     expect(screen.getByTestId("partner-project-saved")).toHaveTextContent("saved: side-thing (2h 05m logged)");
     expect(screen.getByLabelText("Code URL")).toHaveValue("https://github.com/ben/side-thing");
-    expect(screen.getByRole("radio", { name: /side-thing/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /side-thing/ })).toBeChecked();
     expect(screen.getByRole("button", { name: "Update my project" })).toBeEnabled();
   });
 

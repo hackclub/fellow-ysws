@@ -2,10 +2,10 @@
 // Pure, so it can be unit tested. See docs/airtable.md for the table's fields.
 import type { UserPii } from "@/lib/auth/session";
 import type { ProjectContent } from "@/lib/applications/shared";
-import { normalizeGithubRepo } from "@/lib/applications/shared";
+import { hackatimePicks, normalizeGithubRepo } from "@/lib/applications/shared";
 
 /** The project fields every record needs. Ships have no "how'd you hear" or video. */
-export type RecordContent = Pick<ProjectContent, "hackatimeProject" | "codeUrl" | "playableUrl" | "description" | "screenshotKey"> & {
+export type RecordContent = Pick<ProjectContent, "hackatimeProject" | "hackatimeProjects" | "codeUrl" | "playableUrl" | "description" | "screenshotKey"> & {
   heardFrom?: string;
 };
 
@@ -60,17 +60,23 @@ export function buildFields(input: FieldInput): Record<string, FieldValue> {
   // When the override justification is set, the table's "Automation - Unified Justification"
   // formula uses it alone, so it carries the Hackatime details and the reviewer's reasoning too.
   const ship = input.ship;
+  // One Hackatime project, or several whose time was added together.
+  const picks = hackatimePicks(content, input.loggedSeconds);
+  const several = picks.length > 1;
+  const names = picks.map((p) => p.name).join(", ");
   const hoursLines = ship
     ? [
         `FELLOWS FUND™ prototype ship #${ship.number}, built by an accepted team in the program.`,
         ship.claimedBeforeSeconds > 0
-          ? `${hours(ship.claimedBeforeSeconds)}h on this project were claimed before (at application or in earlier ships); ${reported}h counted in this ship.`
-          : `${reported}h counted in this ship; nothing on this project was claimed before.`,
+          ? `${hours(ship.claimedBeforeSeconds)}h on ${several ? "these projects" : "this project"} were claimed before (at application or in earlier ships); ${reported}h counted in this ship.`
+          : `${reported}h counted in this ship; nothing on ${several ? "these projects" : "this project"} was claimed before.`,
       ]
     : [`Hours capped at ${hours(input.cappedSeconds)}h, the time FELLOWS FUND™ credits for a project application.`];
   const overrideJustification = [
     `Hackatime ID: ${hackatimeId ?? "unknown"}`,
-    `Hackatime project: ${content.hackatimeProject} (${logged}h logged as of ${day})`,
+    several
+      ? `Hackatime projects: ${picks.map((p) => `${p.name} (${hours(p.seconds)}h)`).join(", ")}; ${logged}h logged in total as of ${day}`
+      : `Hackatime project: ${names} (${logged}h logged as of ${day})`,
     ...hoursLines,
     ...(justification ? ["", "Reviewer justification:", justification] : []),
   ].join("\n");
@@ -96,8 +102,8 @@ export function buildFields(input: FieldInput): Record<string, FieldValue> {
     "Optional - Override Hours Spent Justification": overrideJustification,
     "Justification - Hackatime Project Name(s) + Date Range(s)":
       ship && ship.claimedBeforeSeconds > 0
-        ? `${content.hackatimeProject} (all time, through ${day}; the first ${hours(ship.claimedBeforeSeconds)}h were claimed before)`
-        : `${content.hackatimeProject} (all time, through ${day})`,
+        ? `${names} (all time, through ${day}; the first ${hours(ship.claimedBeforeSeconds)}h were claimed before)`
+        : `${names} (all time, through ${day})`,
     "Justification - Submitter Hackatime ID": hackatimeId,
     "Justification - Additional Justification": justification,
   };

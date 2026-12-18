@@ -100,6 +100,19 @@ describe("buildFields — ships", () => {
     justification: "real prototype",
   };
 
+  it("names every Hackatime project a member's hours came from, each with its time", () => {
+    const several = { ...content, hackatimeProject: "", hackatimeProjects: [{ name: "app", seconds: 30 * 3600 }, { name: "api", seconds: 20 * 3600 }] };
+    const f = buildFields({ ...base, content: several, ship: { number: 2, claimedBeforeSeconds: 32 * 3600 } });
+    expect(f["Justification - Hackatime Project Name(s) + Date Range(s)"]).toBe("app, api (all time, through 2026-12-01; the first 32h were claimed before)");
+    const why = f["Optional - Override Hours Spent Justification"] as string;
+    expect(why).toContain("Hackatime projects: app (30h), api (20h); 50h logged in total as of 2026-12-01");
+    expect(why).toContain("32h on these projects were claimed before");
+    // One project still reads as it always did.
+    const one = buildFields({ ...base, ship: { number: 2, claimedBeforeSeconds: 0 } })["Optional - Override Hours Spent Justification"] as string;
+    expect(one).toContain("Hackatime project: big-project (50h logged as of 2026-12-01)");
+    expect(one).toContain("nothing on this project was claimed before");
+  });
+
   it("leaves 'how did you hear' out and reports the member's hours in the ship", () => {
     const f = buildFields({ ...base, ship: { number: 2, claimedBeforeSeconds: 32 * 3600 } });
     expect(f).not.toHaveProperty("How did you hear about this?");

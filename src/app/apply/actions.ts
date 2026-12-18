@@ -1,11 +1,12 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ForbiddenError, requireUserForAction } from "@/lib/auth/guards";
 import { submitApplication } from "@/lib/applications/service";
 import type { ApplicationInput, FieldErrors } from "@/lib/applications/shared";
 import { screenshotFromForm } from "@/lib/screenshots/upload";
-import { recordFunnelEvent } from "@/lib/funnel";
+import { currentAnonId, hasFunnelEvent, isBot, recordFunnelEvent } from "@/lib/funnel";
 import { readHackatimeToken } from "@/lib/hackatime";
 import { getMyTeam, type TeamView } from "@/lib/teams/service";
 
@@ -20,7 +21,7 @@ function inputFrom(form: FormData): ApplicationInput {
   const b = (k: string) => form.get(k) === "on";
   return {
     kind: s("kind") === "aid" ? "aid" : "project",
-    hackatimeProject: s("hackatimeProject"),
+    hackatimeProjects: form.getAll("hackatimeProject").filter((v): v is string => typeof v === "string"),
     codeUrl: s("codeUrl"),
     playableUrl: s("playableUrl"),
     description: s("description"),
@@ -54,8 +55,19 @@ export async function submitAction(_prev: SubmitState, form: FormData): Promise<
   redirect("/submissions?submitted=1");
 }
 
-/** Fired once when the applicant first interacts with the form. */
+/**
+ * Fired once when the applicant first interacts with the form. Someone filling it in before signing
+ * in is counted by their anonymous id; sign-in then puts their name on that event, so they aren't
+ * counted again when they touch the signed-in form.
+ */
 export async function formStartedAction() {
   const user = await requireUserForAction().catch(() => null);
-  if (user) await recordFunnelEvent("form_started", { userId: user.id, dedupeKey: `form_started:${user.id}` });
+  if (user) {
+    if (await hasFunnelEvent("form_started", user.id)) return;
+    await recordFunnelEvent("form_started", { userId: user.id, dedupeKey: `form_started:${user.id}` });
+    return;
+  }
+  const anonId = await currentAnonId();
+  if (!anonId || isBot((await headers()).get("user-agent"))) return;
+  await recordFunnelEvent("form_started", { anonId, dedupeKey: `form_started:anon:${anonId}` });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { availableSeconds, claimedBefore, minimumSeconds, type Claim } from "./hours";
+import { availableSeconds, claimedBefore, minimumSeconds, type Claim, shareOut, totalsOf } from "./hours";
 
 const H = 3600;
 
@@ -52,5 +52,37 @@ describe("minimumSeconds", () => {
   it("is 10 hours per person", () => {
     expect(minimumSeconds(1)).toBe(10 * H);
     expect(minimumSeconds(4)).toBe(40 * H);
+  });
+});
+
+describe("several Hackatime projects in one member's part", () => {
+  const two = [
+    { name: "app", loggedSeconds: 12 * H, claimedSeconds: 2 * H },
+    { name: "api", loggedSeconds: 5 * H, claimedSeconds: 0 },
+  ];
+
+  it("adds up what's logged, claimed and available on each", () => {
+    expect(totalsOf(shareOut(two, 15 * H))).toEqual({ loggedSeconds: 17 * H, claimedSeconds: 2 * H, availableSeconds: 15 * H, putInSeconds: 15 * H });
+  });
+
+  it("fills the projects in order, each up to what it has available", () => {
+    expect(shareOut(two, 12 * H).map((p) => p.putInSeconds)).toEqual([10 * H, 2 * H]);
+    expect(shareOut(two, 4 * H).map((p) => p.putInSeconds)).toEqual([4 * H, 0]);
+    expect(shareOut(two, 0).map((p) => p.putInSeconds)).toEqual([0, 0]);
+  });
+
+  it("never puts in more than is available", () => {
+    expect(totalsOf(shareOut(two, 99 * H)).putInSeconds).toBe(15 * H);
+  });
+
+  it("counts a project claimed past what it has logged as having nothing left, without eating into the others", () => {
+    const over = [
+      { name: "app", loggedSeconds: 3 * H, claimedSeconds: 8 * H },
+      { name: "api", loggedSeconds: 5 * H, claimedSeconds: 0 },
+    ];
+    const shared = shareOut(over, 5 * H);
+    expect(shared.map((p) => p.putInSeconds)).toEqual([0, 5 * H]);
+    // The row's rule is put-in ≤ logged − claimed, so claimed is never more than logged on each.
+    expect(totalsOf(shared)).toEqual({ loggedSeconds: 8 * H, claimedSeconds: 3 * H, availableSeconds: 5 * H, putInSeconds: 5 * H });
   });
 });

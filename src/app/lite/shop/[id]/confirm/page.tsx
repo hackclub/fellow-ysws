@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ShopBar } from "@/components/lite/ShopBar";
-import { SubmitOnce } from "@/components/lite/ShopForms";
+import { QuantityBuy } from "@/components/lite/ShopForms";
 import { db } from "@/db";
 import { addressLines } from "@/lib/lite/address";
 import { balanceOf } from "@/lib/lite/balance";
 import { readCheckout } from "@/lib/lite/checkout";
 import { formatCoins } from "@/lib/lite/coins";
 import { requireLiteParticipant } from "@/lib/lite/guards";
-import { getShopItem } from "@/lib/lite/shop";
+import { buyable, getShopItem } from "@/lib/lite/shop";
 import { confirmPurchaseAction } from "../../actions";
 
 export const metadata = { title: "Confirm your order — Hack Club Fellows Lite", robots: { index: false } };
@@ -26,6 +26,7 @@ export default async function ConfirmPage({ params, searchParams }: Props) {
   if (!item || !item.onSale) redirect("/shop?checkout=removed");
   const balance = await balanceOf(db(), user.id);
   const short = item.price - balance;
+  const max = buyable(item, balance);
 
   return (
     <main className="shop">
@@ -34,14 +35,19 @@ export default async function ConfirmPage({ params, searchParams }: Props) {
         <h1 className="shop-heading">Confirm your order</h1>
         {q.refused === "price" && (
           <p className="shop-notice" role="alert">
-            the price changed while you were here. it is now {formatCoins(item.price)} coins. nothing was ordered; confirm again if that&apos;s still fine.
+            the price changed while you were here. it is now {formatCoins(item.price)} alt coins. nothing was ordered; confirm again if that&apos;s still fine.
+          </p>
+        )}
+        {q.refused === "stock" && (
+          <p className="shop-notice" role="alert" data-testid="confirm-stock">
+            there {item.stock === 1 ? "is" : "are"} only {item.stock} left now. nothing was ordered; pick how many again.
           </p>
         )}
         <dl className="shop-summary">
           <dt>Item</dt>
           <dd data-testid="confirm-item">{item.name}</dd>
           <dt>Price</dt>
-          <dd data-testid="confirm-price">{formatCoins(item.price)} coins</dd>
+          <dd data-testid="confirm-price">{formatCoins(item.price)} alt coins</dd>
           <dt>Ships to</dt>
           <dd data-testid="confirm-address">
             {addressLines(checkout.address).map((line) => (
@@ -50,8 +56,6 @@ export default async function ConfirmPage({ params, searchParams }: Props) {
               </span>
             ))}
           </dd>
-          <dt>Coins left after</dt>
-          <dd>{short > 0 ? "—" : formatCoins(balance - item.price)}</dd>
         </dl>
         <p className="shop-small">
           this is the address hack club auth holds for you. if it&apos;s wrong, change it on{" "}
@@ -60,17 +64,15 @@ export default async function ConfirmPage({ params, searchParams }: Props) {
           </a>{" "}
           and start again.
         </p>
-        {short > 0 ? (
+        {short > 0 || max < 1 ? (
           <p className="shop-notice" role="alert" data-testid="confirm-short">
-            you need {formatCoins(short)} more coins for this. nothing was ordered.
+            {short > 0 ? `you need ${formatCoins(short)} more alt coins for this. nothing was ordered.` : "this just sold out. nothing was ordered."}
           </p>
         ) : (
           <form action={confirmPurchaseAction}>
             <input type="hidden" name="itemId" value={item.id} />
             <input type="hidden" name="price" value={item.price} />
-            <SubmitOnce className="shop-buy" pendingLabel="Ordering…">
-              Buy for {formatCoins(item.price)} coins
-            </SubmitOnce>
+            <QuantityBuy price={item.price} balance={balance} max={max} />
           </form>
         )}
         <p>

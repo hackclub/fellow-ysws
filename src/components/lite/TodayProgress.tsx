@@ -15,7 +15,7 @@ function Meter({ label, seconds }: { label: string; seconds: number }) {
   );
 }
 
-/** Today against the 30-minute mark, one meter per source: they are never added together. */
+/** Today against the 30-minute mark, one meter for technical time and one for business time: they are never added together. */
 export function TodayProgress({
   streak,
   todayProductive,
@@ -29,15 +29,15 @@ export function TodayProgress({
 }) {
   return (
     <div className="stack">
-      <p className="small" data-testid="lite-today">
+      <p className="small" data-testid="lite-today-detail">
         {todayProductive
           ? `today counts: it earns ${formatMultiplier(todayMultiplier)}. your ${streak}-day streak is safe until tomorrow.`
-          : `30 minutes from hackatime, or 30 minutes of lapse, makes today count at ${formatMultiplier(todayMultiplier)}${
+          : `30 minutes of technical work, or 30 minutes of business work, makes today count at ${formatMultiplier(todayMultiplier)}${
               streak > 0 ? ` and keeps your ${streak}-day streak` : ""
             }. the two aren't added together.`}
       </p>
-      <Meter label="Hackatime" seconds={totals.hackatimeSeconds} />
-      <Meter label="Lapse" seconds={totals.lapseSeconds} />
+      <Meter label="Technical" seconds={totals.technicalSeconds} />
+      <Meter label="Business" seconds={totals.businessSeconds} />
     </div>
   );
 }

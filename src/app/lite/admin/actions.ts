@@ -2,36 +2,20 @@
 
 import { redirect } from "next/navigation";
 import { ForbiddenError } from "@/lib/auth/guards";
-import { decideLiteShip, strikeLapseEntry, type DecideErrors, type LiteDecision } from "@/lib/lite/admin";
+import { markBusinessReviewed, resendToAri, strikeLapseEntry } from "@/lib/lite/admin";
 import { setParticipantTimezone } from "@/lib/lite/participants";
 import { setRate } from "@/lib/lite/rates";
 import { fulfilOrder, refundOrder, saveShopItem, setItemOnSale, type ItemErrors } from "@/lib/lite/shop";
 import { screenshotFromForm } from "@/lib/screenshots/upload";
 
 // Server actions for Lite admins. Each data function asserts admin itself; a non-admin gets an error, never data.
+// None of them decides a ship: Ari does, through /api/webhooks/ari.
 
 const str = (form: FormData, key: string) => {
   const v = form.get(key);
   return typeof v === "string" ? v : "";
 };
-const DECISIONS: readonly LiteDecision[] = ["approve", "needs_changes", "reject"];
 const FORBIDDEN = "you're not signed in as an admin";
-
-export type DecideState = { errors: DecideErrors } | null;
-
-export async function decideLiteShipAction(_prev: DecideState, form: FormData): Promise<DecideState> {
-  const shipId = str(form, "shipId");
-  const decision = str(form, "decision") as LiteDecision;
-  if (!DECISIONS.includes(decision)) return { errors: { form: "choose approve, needs changes or reject" } };
-  try {
-    const r = await decideLiteShip(shipId, decision, str(form, "message"), str(form, "justification"));
-    if (!r.ok) return { errors: r.errors };
-  } catch (e) {
-    if (e instanceof ForbiddenError) return { errors: { form: FORBIDDEN } };
-    throw e;
-  }
-  redirect(`/admin/ships/${shipId}?decided=1`);
-}
 
 export async function strikeLapseAction(form: FormData) {
   const shipId = str(form, "shipId");
@@ -42,6 +26,30 @@ export async function strikeLapseAction(form: FormData) {
     if (!(e instanceof ForbiddenError)) throw e;
   }
   redirect(`/admin/ships/${shipId}${ok ? "" : "?strike=refused"}`);
+}
+
+/** Marks a ship's business time reviewed, which pays it once Ari has approved the ship. */
+export async function markBusinessReviewedAction(form: FormData) {
+  const shipId = str(form, "shipId");
+  let ok = false;
+  try {
+    ok = (await markBusinessReviewed(shipId)).ok;
+  } catch (e) {
+    if (!(e instanceof ForbiddenError)) throw e;
+  }
+  redirect(`/admin/ships/${shipId}?business=${ok ? "reviewed" : "refused"}`);
+}
+
+/** Sends a ship under review to Ari again. */
+export async function resendToAriAction(form: FormData) {
+  const shipId = str(form, "shipId");
+  let result = "skipped";
+  try {
+    result = await resendToAri(shipId);
+  } catch (e) {
+    if (!(e instanceof ForbiddenError)) throw e;
+  }
+  redirect(`/admin/ships/${shipId}?ari=${result}`);
 }
 
 export type RateState = { error: string } | null;

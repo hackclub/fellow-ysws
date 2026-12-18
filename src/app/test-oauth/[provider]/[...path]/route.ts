@@ -1,4 +1,4 @@
-// Mock Hack Club Auth + Hackatime (+ Airtable, the unified database, R2, Slack) for end-to-end tests.
+// Mock Hack Club Auth + Hackatime (+ Airtable, the unified database, R2, Slack, Ari) for end-to-end tests.
 // 404s unless isTestMode().
 import { randomBytes } from "node:crypto";
 import { notFound } from "next/navigation";
@@ -8,6 +8,7 @@ import { mockAddressFor } from "@/lib/test-mode-identity";
 
 type Identity = { sub: string; name: string; email: string; slack_id: string; address?: Record<string, string> };
 type Project = { name: string; total_seconds: number };
+type Recording = { project: string; id: string; range: [string, string] };
 
 const g = globalThis as unknown as {
   __mockOAuth?: {
@@ -16,14 +17,19 @@ const g = globalThis as unknown as {
     projects: Map<string, Project[]>;
     /** `${sub}|${project}` -> coding spans as [start, end] ISO instants (Fellows Lite's per-day read). */
     spans: Map<string, [string, string][]>;
+    /** sub -> Lapse recordings: the Hackatime project each was filed under, its id, and when it ran. */
+    lapse: Map<string, Recording[]>;
     down: boolean;
   };
   __mockR2?: Map<string, ArrayBuffer>;
   __mockSlack?: { opened: string[][]; posts: { channel: string; text: string }[] };
+  /** Every ship Lite sent to the mock Ari, as received. */
+  __mockAri?: Record<string, unknown>[];
 };
-const state = (g.__mockOAuth ??= { codes: new Map(), tokens: new Map(), projects: new Map(), spans: new Map(), down: false });
+const state = (g.__mockOAuth ??= { codes: new Map(), tokens: new Map(), projects: new Map(), spans: new Map(), lapse: new Map(), down: false });
 const r2 = (g.__mockR2 ??= new Map());
 const slack = (g.__mockSlack ??= { opened: [], posts: [] });
+const ari = (g.__mockAri ??= []);
 
 /** A stable fake Slack id per Hack Club id. The mock Slack token belongs to the e2e admin. */
 const mockSlackId = (sub: string) => `U${mockHackatimeId(sub)}`;
@@ -102,6 +108,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   }
   // Mock unified database: everyone has a record except Hack Club ids starting "ident!new", whose
   // emails start "identnew". So only tests that sign in as such an id see automatic financial aid.
+  // Records name the program "Summer of Making", except for ids starting "ident!noprog".
   if (provider === "airtable" && route === "v0/appUNIFIED/tblUNIFIED") {
     if (req.headers.get("authorization") !== "Bearer pat-unified-e2e") {
       return NextResponse.json({ error: { type: "AUTHENTICATION_REQUIRED" } }, { status: 401 });
@@ -110,7 +117,9 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     if (!m) return NextResponse.json({ error: { type: "INVALID_FILTER_BY_FORMULA" } }, { status: 422 });
     const email = m[1].replace(/\\(.)/g, "$1");
     return NextResponse.json({
-      records: email.startsWith("identnew") ? [] : [{ id: "recUNIFIEDe2e0001", createdTime: new Date().toISOString(), fields: { Email: email } }],
+      records: email.startsWith("identnew")
+        ? []
+        : [{ id: "recUNIFIEDe2e0001", createdTime: new Date().toISOString(), fields: { Email: email, ...(q.getAll("fields[]").includes("Program") && !email.startsWith("identnoprog") ? { Program: "Summer of Making" } : {}) } }],
     });
   }
   const who = state.tokens.get(req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "");
@@ -132,6 +141,21 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       .filter(([a, b]) => b > a)
       .map(([a, b]) => ({ start_time: a / 1000, end_time: b / 1000, duration: Math.round((b - a) / 1000) }));
     return NextResponse.json({ spans });
+  }
+  // Every heartbeat in a range. Only Lapse's are kept here: one a minute for each recording, as Lapse sends them when a recording is published.
+  if (route === "api/v1/my/heartbeats") {
+    if (state.down) return NextResponse.json({ error: "down" }, { status: 503 });
+    if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const from = new Date(q.get("start_time") ?? 0).getTime();
+    const to = new Date(q.get("end_time") ?? Date.now()).getTime();
+    const heartbeats = (state.lapse.get(who.sub) ?? []).flatMap((r: Recording) => {
+      const beats: Record<string, string | number>[] = [];
+      for (let t = new Date(r.range[0]).getTime(); t <= new Date(r.range[1]).getTime(); t += 60_000) {
+        if (t >= from && t <= to) beats.push({ time: t / 1000, project: r.project, type: "timelapse", category: "timelapsing", language: "Lapse", entity: `recording (${r.id})` });
+      }
+      return beats;
+    });
+    return NextResponse.json({ start_time: q.get("start_time"), end_time: q.get("end_time"), total_seconds: 0, heartbeats });
   }
   if (route === "api/v1/authenticated/projects") {
     if (state.down) return NextResponse.json({ error: "down" }, { status: 503 });
@@ -156,6 +180,13 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     }));
     return NextResponse.json({ records });
   }
+  // Ari's ingest endpoint (docs/ari.md): takes any signed ship and gives it an id.
+  if (provider === "ari" && route === "api/ingest/e2e") {
+    if (!req.headers.get("x-ari-signature") || !req.headers.get("x-ari-timestamp")) return NextResponse.json({ error: "bad_signature" }, { status: 401 });
+    ari.push((await req.json()) as Record<string, unknown>);
+    return NextResponse.json({ status: "accepted", id: `AR-E2E-${ari.length}` }, { status: 202 });
+  }
+
   const form = new URLSearchParams(await req.text());
 
   // Mock Slack Web API (user token). Records what would have been posted.
@@ -197,10 +228,12 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       sub?: string;
       projects?: Project[];
       spans?: { project: string; ranges: [string, string][] };
+      lapse?: Recording[];
       down?: boolean;
     };
     if (body.sub && body.projects) state.projects.set(body.sub, body.projects);
     if (body.sub && body.spans) state.spans.set(`${body.sub}|${body.spans.project}`, body.spans.ranges);
+    if (body.sub && body.lapse) state.lapse.set(body.sub, body.lapse);
     if (typeof body.down === "boolean") state.down = body.down;
     return NextResponse.json({ ok: true });
   }

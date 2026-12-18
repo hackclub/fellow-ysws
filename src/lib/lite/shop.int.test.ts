@@ -73,14 +73,14 @@ beforeEach(() => {
 });
 
 let n = 0;
-const buy = (p: Person, itemId: string, over: Partial<{ shownPrice: number; token: string; address: typeof ADDRESS | null }> = {}) =>
+const buy = (p: Person, itemId: string, over: Partial<{ shownPrice: number; quantity: number; token: string; address: typeof ADDRESS | null }> = {}) =>
   shop.placeOrder(p, { itemId, shownPrice: 4000, address: ADDRESS, token: `tok-${++n}`, ...over });
 
 const orders = () => db().select().from(liteShopOrders).orderBy(liteShopOrders.createdAt);
 const itemRow = async (id: string) => (await db().select().from(liteShopItems).where(eq(liteShopItems.id, id)))[0];
 
 describe("the spendable balance", () => {
-  it("is the paid coins when nothing has been bought, and never counts pending coins", async () => {
+  it("is the paid alt coins when nothing has been bought, and never counts pending alt coins", async () => {
     const p = await participant();
     expect(await balanceOf(db(), p.id)).toBe(0);
     await pay(p, 10_000);
@@ -216,7 +216,7 @@ describe("buying", () => {
     expect(await shop.myOrders(p.id)).toMatchObject([{ itemId: id, itemName: "Sticker pack", price: 4000, status: "waiting", address: ADDRESS, fulfilledAt: null, refundedAt: null }]);
   });
 
-  it("refuses when there aren't enough coins and says how many are missing", async () => {
+  it("refuses when there aren't enough alt coins and says how many are missing", async () => {
     const p = await participant();
     await pay(p, 3_000);
     expect(await buy(p, await item())).toEqual({ ok: false, reason: "short", short: 1_000 });
@@ -224,7 +224,7 @@ describe("buying", () => {
     expect(await balanceOf(db(), p.id)).toBe(3_000);
   });
 
-  it("doesn't count pending coins", async () => {
+  it("doesn't count pending alt coins", async () => {
     const p = await participant();
     await pay(p, 1_000);
     // Unpaid work is in lite_days, not the ledger: a participant with lots of it still can't spend it.
@@ -283,6 +283,67 @@ describe("buying", () => {
     expect(await buy(p, id)).toEqual({ ok: false, reason: "out_of_stock" });
     expect((await itemRow(id)).stock).toBe(0);
     expect(await orders()).toHaveLength(2);
+  });
+});
+
+describe("buying more than one", () => {
+  it("makes one order for the lot: the total is paid, and stock falls by the number bought", async () => {
+    const p = await participant();
+    await pay(p, 20_000);
+    const id = await item({ stock: "5" });
+    const r = await buy(p, id, { quantity: 3 });
+    if (!r.ok) throw new Error("expected an order");
+    expect(await orders()).toMatchObject([{ price: 12_000, quantity: 3 }]);
+    expect((await shop.myOrder(p.id, r.orderId))?.quantity).toBe(3);
+    expect(await balanceOf(db(), p.id)).toBe(8_000);
+    expect((await itemRow(id)).stock).toBe(2);
+  });
+
+  it("buys one when no number is given", async () => {
+    const p = await participant();
+    await pay(p, 10_000);
+    await buy(p, await item());
+    expect(await orders()).toMatchObject([{ price: 4_000, quantity: 1 }]);
+  });
+
+  it("refuses more than are left, and more than the alt coins cover, ordering nothing", async () => {
+    const p = await participant();
+    await pay(p, 10_000);
+    const id = await item({ stock: "2" });
+    expect(await buy(p, id, { quantity: 3 })).toEqual({ ok: false, reason: "too_many", left: 2 });
+    const unlimited = await item({ name: "Notebook" });
+    expect(await buy(p, unlimited, { quantity: 3 })).toEqual({ ok: false, reason: "short", short: 2_000 });
+    expect(await orders()).toHaveLength(0);
+    expect((await itemRow(id)).stock).toBe(2);
+    expect(await balanceOf(db(), p.id)).toBe(10_000);
+  });
+
+  it("refuses a number that isn't a whole one from 1 to the cap", async () => {
+    const p = await participant();
+    await pay(p, 1_000_000);
+    const id = await item();
+    for (const quantity of [0, -1, 1.5, NaN, shop.MAX_QUANTITY + 1]) expect(await buy(p, id, { quantity })).toEqual({ ok: false, reason: "gone" });
+    expect(await orders()).toHaveLength(0);
+    expect((await buy(p, id, { quantity: shop.MAX_QUANTITY })).ok).toBe(true);
+  });
+
+  it("says how many a buyer could order: capped by stock, by alt coins and per order", () => {
+    expect(shop.buyable({ price: 4_000, stock: null }, 10_000)).toBe(2);
+    expect(shop.buyable({ price: 4_000, stock: 1 }, 10_000)).toBe(1);
+    expect(shop.buyable({ price: 100, stock: null }, 1_000_000)).toBe(shop.MAX_QUANTITY);
+    expect(shop.buyable({ price: 4_000, stock: 5 }, 3_999)).toBe(0);
+    expect(shop.buyable({ price: 4_000, stock: 0 }, 10_000)).toBe(0);
+  });
+
+  it("gives every unit and every coin back on a refund", async () => {
+    const p = await participant();
+    await pay(p, 20_000);
+    const id = await item({ stock: "4" });
+    const r = await buy(p, id, { quantity: 3 });
+    if (!r.ok) throw new Error("expected an order");
+    expect(await shop.refundOrder(r.orderId)).toEqual({ ok: true });
+    expect((await itemRow(id)).stock).toBe(4);
+    expect(await balanceOf(db(), p.id)).toBe(20_000);
   });
 });
 
@@ -361,7 +422,7 @@ describe("orders", () => {
     expect(await shop.fulfilOrder(randomUUID())).toMatchObject({ ok: false });
   });
 
-  it("refunds a waiting order once, returning the coins and the unit of stock", async () => {
+  it("refunds a waiting order once, returning the alt coins and the unit of stock", async () => {
     const p = await participant();
     await pay(p, 10_000);
     const id = await item({ stock: "1" });

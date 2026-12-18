@@ -35,6 +35,8 @@ export const users = pgTable("users", {
    */
   newcomer: boolean("newcomer"),
   newcomerCheckedAt: timestamp("newcomer_checked_at", { withTimezone: true }),
+  /** For someone who isn't new: the program their record names, when the lookup could read one. */
+  newcomerProgram: text("newcomer_program"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   check("users_newcomer_checked", sql`(${t.newcomer} IS NULL) = (${t.newcomerCheckedAt} IS NULL)`),
@@ -641,6 +643,8 @@ export const liteParticipants = pgTable("lite_participants", {
   tourSeenAt: timestamp("tour_seen_at", { withTimezone: true }),
   /** When they dismissed the getting-started checklist. */
   checklistDismissedAt: timestamp("checklist_dismissed_at", { withTimezone: true }),
+  /** The project their garage shows. Null until they choose one: the garage then picks the one worked on most recently. */
+  activeProjectId: uuid("active_project_id").references((): AnyPgColumn => liteProjects.id, { onDelete: "set null" }),
 });
 
 /** A solo project. Its Hackatime project is chosen at creation and never changes. */
@@ -688,10 +692,35 @@ export const liteShips = pgTable(
     justificationEnc: text("justification_enc"),
     decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
+    // --- Ari reviews the ship (docs/ari.md). The first five are the outbox for sending it there. ---
+    /** Ari's id for this submission (AR-…), from its answer to the send. Cleared by every submit. */
+    ariShipId: text("ari_ship_id"),
+    /** When Ari accepted this submission. Null: not sent yet, or refused. */
+    ariSentAt: timestamp("ari_sent_at", { withTimezone: true }),
+    ariAttempts: integer("ari_attempts").notNull().default(0),
+    /** When to try sending again. Null with no `ari_sent_at`: Ari refused it for good, or nothing was tried. */
+    ariNextAttemptAt: timestamp("ari_next_attempt_at", { withTimezone: true }),
+    /** Why the last send failed: an HTTP status and the field Ari named, or an error name. Never a secret or a body. */
+    ariError: text("ari_error"),
+    /** Something Ari reported after deciding (review.reverted, review.requeued, review.fraud:failed). Never changes the ship by itself. */
+    ariFlag: text("ari_flag"),
+    ariFlagAt: timestamp("ari_flag_at", { withTimezone: true }),
+    /** The technical seconds this submission covers, frozen at submit: what Ari was asked to approve. */
+    claimedTechnicalSeconds: integer("claimed_technical_seconds"),
+    /** What Ari approved of them. Null: approved in full, or not approved. */
+    approvedTechnicalSeconds: integer("approved_technical_seconds"),
+    /** A Lite admin has looked at the business entries this ship covers. */
+    businessReviewedAt: timestamp("business_reviewed_at", { withTimezone: true }),
+    businessReviewedByUserId: uuid("business_reviewed_by_user_id").references(() => users.id),
+    /** When the business time was paid, or found to be nothing. Set once, after Ari approved and the review above. */
+    businessPaidAt: timestamp("business_paid_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index("lite_ships_ari_due_idx").on(t.ariNextAttemptAt).where(sql`${t.status} = 'submitted' AND ${t.ariSentAt} IS NULL`),
+    check("lite_ships_business_review_recorded", sql`(${t.businessReviewedAt} IS NULL) = (${t.businessReviewedByUserId} IS NULL)`),
+    check("lite_ships_ari_seconds_nonneg", sql`coalesce(${t.claimedTechnicalSeconds}, 0) >= 0 AND coalesce(${t.approvedTechnicalSeconds}, 0) >= 0`),
     uniqueIndex("lite_ships_one_draft").on(t.projectId).where(sql`${t.status} = 'draft'`),
     uniqueIndex("lite_ships_one_in_review").on(t.projectId).where(sql`${t.status} IN ('submitted', 'needs_changes')`),
     uniqueIndex("lite_ships_number").on(t.projectId, t.number),
@@ -700,6 +729,8 @@ export const liteShips = pgTable(
     check("lite_ships_number_positive", sql`${t.number} IS NULL OR ${t.number} > 0`),
   ],
 );
+
+export const LITE_REVIEW_SOURCES = ["admin", "ari"] as const;
 
 /** Every review of every submission. Append-only. */
 export const liteShipReviews = pgTable(
@@ -712,15 +743,22 @@ export const liteShipReviews = pgTable(
     decision: liteShipDecision("decision").notNull(),
     messageEnc: text("message_enc"),
     justificationEnc: text("justification_enc"),
-    decidedByUserId: uuid("decided_by_user_id")
-      .notNull()
-      .references(() => users.id),
+    /** Who decided: an admin of this app before Ari took over, Ari since. */
+    source: text("source", { enum: LITE_REVIEW_SOURCES }).notNull().default("admin"),
+    /** The admin who decided. Null when Ari did. */
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
+    /** Ari's reviewer, as Ari names them. */
+    reviewerEnc: text("reviewer_enc"),
     decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("lite_ship_reviews_ship_idx").on(t.shipId, t.decidedAt)],
+  (t) => [
+    index("lite_ship_reviews_ship_idx").on(t.shipId, t.decidedAt),
+    check("lite_ship_reviews_source_valid", sql`${t.source} IN ('admin', 'ari')`),
+    check("lite_ship_reviews_admin_named", sql`${t.source} <> 'admin' OR ${t.decidedByUserId} IS NOT NULL`),
+  ],
 );
 
-/** A project's Hackatime time on one day. `ship_id` is set while a ship covers the day. */
+/** A project's Hackatime time on one day, and how much of it was recorded with Lapse. `ship_id` is set while a ship covers the day. */
 export const liteDays = pgTable(
   "lite_days",
   {
@@ -729,6 +767,8 @@ export const liteDays = pgTable(
       .references(() => liteProjects.id, { onDelete: "cascade" }),
     day: date("day", { mode: "string" }).notNull(),
     hackatimeSeconds: integer("hackatime_seconds").notNull().default(0),
+    /** The part of `hackatime_seconds` that came from Lapse recordings, linked from an entry or not. */
+    lapseSeconds: integer("lapse_seconds").notNull().default(0),
     syncedAt: timestamp("synced_at", { withTimezone: true }),
     shipId: uuid("ship_id").references(() => liteShips.id),
   },
@@ -736,10 +776,18 @@ export const liteDays = pgTable(
     primaryKey({ columns: [t.projectId, t.day] }),
     index("lite_days_ship_idx").on(t.shipId),
     check("lite_days_seconds_range", sql`${t.hackatimeSeconds} >= 0 AND ${t.hackatimeSeconds} <= 90000`),
+    check("lite_days_lapse_range", sql`${t.lapseSeconds} >= 0 AND ${t.lapseSeconds} <= ${t.hackatimeSeconds}`),
   ],
 );
 
-/** Business work: a Lapse recording, how long it was, and what the participant learned. */
+export const LITE_ENTRY_KINDS = ["business", "technical"] as const;
+export type LiteEntryKind = (typeof LITE_ENTRY_KINDS)[number];
+
+/**
+ * A journal entry: what the participant did, learned and thought, marked business or technical,
+ * with the Lapse recording it is about if there is one. Its time comes from Hackatime
+ * (`lite_lapse_time`); `minutes` is only set on entries from before that, which still pay what they stated.
+ */
 export const liteLapseEntries = pgTable(
   "lite_lapse_entries",
   {
@@ -752,10 +800,14 @@ export const liteLapseEntries = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     /** The day it was added, in the participant's timezone. Never backdated. */
     day: date("day", { mode: "string" }).notNull(),
-    urlEnc: text("url_enc").notNull(),
+    /** The participant's choice, unless a reviewer changed it (`kind_set_at`). */
+    kind: text("kind", { enum: LITE_ENTRY_KINDS }).notNull().default("business"),
+    kindSetByUserId: uuid("kind_set_by_user_id").references(() => users.id),
+    kindSetAt: timestamp("kind_set_at", { withTimezone: true }),
+    urlEnc: text("url_enc"),
     /** Keyed hash of the link, so no recording is used twice by anyone. */
-    urlKey: text("url_key").notNull().unique(),
-    minutes: integer("minutes").notNull(),
+    urlKey: text("url_key").unique(),
+    minutes: integer("minutes"),
     journalEnc: text("journal_enc").notNull(),
     /** Set by a reviewer: the entry pays nothing and doesn't count toward a productive day. */
     struckAt: timestamp("struck_at", { withTimezone: true }),
@@ -768,7 +820,23 @@ export const liteLapseEntries = pgTable(
     index("lite_lapse_ship_idx").on(t.shipId),
     check("lite_lapse_minutes_range", sql`${t.minutes} BETWEEN 1 AND 480`),
     check("lite_lapse_strike_recorded", sql`(${t.struckAt} IS NULL) = (${t.struckByUserId} IS NULL)`),
+    check("lite_lapse_kind_valid", sql`${t.kind} IN ('business', 'technical')`),
+    check("lite_lapse_kind_recorded", sql`(${t.kindSetAt} IS NULL) = (${t.kindSetByUserId} IS NULL)`),
+    check("lite_lapse_link_whole", sql`(${t.urlEnc} IS NULL) = (${t.urlKey} IS NULL)`),
   ],
+);
+
+/** The time an entry carries on one day: its recording's time on the entry's project, as Hackatime reports it. */
+export const liteLapseTime = pgTable(
+  "lite_lapse_time",
+  {
+    entryId: uuid("entry_id")
+      .notNull()
+      .references(() => liteLapseEntries.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    seconds: integer("seconds").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.entryId, t.day] }), check("lite_lapse_time_range", sql`${t.seconds} > 0 AND ${t.seconds} <= 90000`)],
 );
 
 /** The hourly rate, in hundredths of a coin. Append-only: a new row is a new rate from `effective_at`. */
@@ -785,9 +853,14 @@ export const liteRates = pgTable(
   (t) => [index("lite_rates_effective_idx").on(t.effectiveAt), check("lite_rates_nonneg", sql`${t.coinsPerHour} >= 0`)],
 );
 
+/** What of a day a ledger row paid. `all` is a whole day, as every row was before Ari reviewed ships. */
+export const LITE_LEDGER_PARTS = ["all", "technical", "business"] as const;
+export type LiteLedgerPart = (typeof LITE_LEDGER_PARTS)[number];
+
 /**
- * A paid day. Written once when a ship is approved and never changed or deleted: the hours, rate
- * and multiplier are frozen here so later rate changes and streak resets can't touch them.
+ * A payment for a day: its technical time when Ari approves the ship, its business time once that
+ * time has also been reviewed here. Written once and never changed or deleted: the hours, rate and
+ * multiplier are frozen here so later rate changes and streak resets can't touch them.
  */
 export const liteLedger = pgTable(
   "lite_ledger",
@@ -803,7 +876,10 @@ export const liteLedger = pgTable(
       .notNull()
       .references(() => liteShips.id),
     day: date("day", { mode: "string" }).notNull(),
+    part: text("part", { enum: LITE_LEDGER_PARTS }).notNull().default("all"),
+    /** Technical seconds paid for. On a deflated approval this is still what the ship claimed: the streak counts it. */
     hackatimeSeconds: integer("hackatime_seconds").notNull(),
+    /** Business seconds paid for. */
     lapseSeconds: integer("lapse_seconds").notNull(),
     /** Coins per hour, in hundredths. */
     rate: integer("rate").notNull(),
@@ -814,12 +890,32 @@ export const liteLedger = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("lite_ledger_day_paid_once").on(t.projectId, t.day),
+    uniqueIndex("lite_ledger_part_paid_once").on(t.projectId, t.day, t.part),
+    check("lite_ledger_part_valid", sql`${t.part} IN ('all', 'technical', 'business')`),
     index("lite_ledger_user_idx").on(t.userId),
     index("lite_ledger_ship_idx").on(t.shipId),
     check("lite_ledger_multiplier_range", sql`${t.multiplier} BETWEEN 100 AND 200`),
     check("lite_ledger_nonneg", sql`${t.hackatimeSeconds} >= 0 AND ${t.lapseSeconds} >= 0 AND ${t.rate} >= 0 AND ${t.coins} >= 0`),
   ],
+);
+
+/**
+ * One participant liking one public project. See openspec/changes/lite-facebook/design.md decision 8.
+ * The liker is a participant, not just a user, so nobody who hasn't joined can be stored here, and
+ * there is no counter anywhere: a project's likes are these rows, counted.
+ */
+export const liteProjectLikes = pgTable(
+  "lite_project_likes",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => liteProjects.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => liteParticipants.userId, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.userId] }), index("lite_project_likes_user_idx").on(t.userId)],
 );
 
 // --- Fellows Lite shop: where paid coins are spent. See openspec/changes/lite-city-shop/design.md. ---
@@ -868,8 +964,10 @@ export const liteShopOrders = pgTable(
       .notNull()
       .references(() => liteShopItems.id),
     itemName: text("item_name").notNull(),
-    /** What was paid, in hundredths of a coin. */
+    /** What was paid for the whole order, in hundredths of a coin. */
     price: integer("price").notNull(),
+    /** How many of the item were bought. */
+    quantity: integer("quantity").notNull().default(1),
     /** PostalAddress, as Hack Club Auth gave it at checkout. */
     addressEnc: text("address_enc").notNull(),
     status: liteShopOrderStatus("status").notNull().default("waiting"),
@@ -885,6 +983,7 @@ export const liteShopOrders = pgTable(
     index("lite_shop_orders_user_idx").on(t.userId, t.createdAt),
     index("lite_shop_orders_status_idx").on(t.status, t.createdAt),
     check("lite_shop_orders_price_positive", sql`${t.price} > 0`),
+    check("lite_shop_orders_quantity_range", sql`${t.quantity} BETWEEN 1 AND 10`),
     check("lite_shop_orders_fulfilled_recorded", sql`(${t.fulfilledAt} IS NULL) = (${t.fulfilledByUserId} IS NULL)`),
     check("lite_shop_orders_refund_recorded", sql`(${t.status} = 'refunded') = (${t.refundedAt} IS NOT NULL) AND (${t.refundedAt} IS NULL) = (${t.refundedByUserId} IS NULL)`),
     check("lite_shop_orders_fulfilled_has_date", sql`${t.status} <> 'fulfilled' OR ${t.fulfilledAt} IS NOT NULL`),

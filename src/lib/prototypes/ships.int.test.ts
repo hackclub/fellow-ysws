@@ -159,6 +159,101 @@ describe("hours", () => {
   });
 });
 
+describe("several Hackatime projects added together", () => {
+  /** A solo accepted team whose founder's work is spread over three Hackatime projects. */
+  async function spread() {
+    const t = await makeProgram({ kind: "aid", partners: 0 });
+    const token = hackatime(t.founder, [
+      { name: "app", total_seconds: 6 * H },
+      { name: "api", total_seconds: 5 * H },
+      { name: "docs", total_seconds: 2 * H },
+    ]);
+    return { ...t, token };
+  }
+  const mine = async (t: { founder: { id: string } }) => (await svc.portalShips(t.founder.id))!.working!.contributions[0];
+
+  it("adds the hours on every project picked, and keeps each one's own numbers", async () => {
+    const t = await spread();
+    expect(await svc.addMyHours(t.founder, ["app", "api"], t.token)).toEqual({ ok: true, availableSeconds: 11 * H });
+    const c = await mine(t);
+    expect(c).toMatchObject({ project: "app and api", loggedSeconds: 11 * H, availableSeconds: 11 * H, putInSeconds: 11 * H });
+    expect(c.projects.map((p) => [p.name, p.loggedSeconds, p.putInSeconds])).toEqual([["app", 6 * H, 6 * H], ["api", 5 * H, 5 * H]]);
+  });
+
+  it("reaches the 10h a ship needs with projects that are each too small", async () => {
+    const t = await spread();
+    await svc.addMyHours(t.founder, "app", t.token);
+    const alone = await svc.saveShip(t.founder, content(), screenshotFixture(), {}, { submit: true, hackatimeToken: t.token });
+    expect(!alone.ok && alone.errors.split).toMatch(/6\.0h of the 10h/);
+    await svc.addMyHours(t.founder, ["app", "api"], t.token);
+    expect(await svc.saveShip(t.founder, content(), screenshotFixture(), { [t.founder.id]: 11 * H }, { submit: true, hackatimeToken: t.token })).toEqual({ ok: true, status: "submitted", number: 1 });
+  });
+
+  it("claims each project's own share once the ship is approved, so none is counted again", async () => {
+    const t = await spread();
+    await svc.addMyHours(t.founder, ["app", "api"], t.token);
+    // 10h of the 11h: all 6h of app, and 4h of api.
+    await svc.saveShip(t.founder, content(), screenshotFixture(), { [t.founder.id]: 10 * H }, { submit: true, hackatimeToken: t.token });
+    await approve((await shipRows(t.applicationId))[0].id);
+    const claims = await svc.claimsOf(db(), t.founder.id);
+    expect(claims.map((c) => [c.project, c.seconds, c.source])).toEqual([["app", 6 * H, "ship"], ["api", 4 * H, "ship"]]);
+
+    // Next ship: app has nothing left, api has its last hour, docs is untouched.
+    expect(await svc.addMyHours(t.founder, ["app", "api", "docs"], t.token)).toEqual({ ok: true, availableSeconds: 3 * H });
+    expect((await mine(t)).projects.map((p) => [p.name, p.availableSeconds])).toEqual([["app", 0], ["api", H], ["docs", 2 * H]]);
+    // And picking one of them alone still knows what it has left.
+    expect(await svc.addMyHours(t.founder, "api", t.token)).toEqual({ ok: true, availableSeconds: H });
+  });
+
+  it("re-reads every one of the founder's projects on submit", async () => {
+    const t = await spread();
+    await svc.addMyHours(t.founder, ["app", "api"], t.token);
+    fake.projects.set(t.founder.hcId, [{ name: "app", total_seconds: 9 * H }, { name: "api", total_seconds: 5 * H }]);
+    expect((await svc.saveShip(t.founder, content(), screenshotFixture(), { [t.founder.id]: 14 * H }, { submit: true, hackatimeToken: t.token })).ok).toBe(true);
+    const [c] = await db().select().from(shipContributions);
+    expect(c).toMatchObject({ loggedSeconds: 14 * H, claimedSeconds: 0, putInSeconds: 14 * H });
+    expect(svc.contributionProjects(c).map((p) => [p.name, p.loggedSeconds, p.putInSeconds])).toEqual([["app", 9 * H, 9 * H], ["api", 5 * H, 5 * H]]);
+  });
+
+  it("lowers the founder's amount to what's left when the picked projects change", async () => {
+    const t = await spread();
+    await svc.addMyHours(t.founder, ["app", "api"], t.token);
+    expect(await svc.addMyHours(t.founder, ["docs"], t.token)).toEqual({ ok: true, availableSeconds: 2 * H });
+    expect(await mine(t)).toMatchObject({ project: "docs", putInSeconds: 2 * H });
+  });
+
+  it("refuses a project that isn't theirs, naming it, and ignores repeats and blanks", async () => {
+    const t = await spread();
+    expect(await svc.addMyHours(t.founder, ["app", "someone-elses"], t.token)).toEqual({
+      ok: false,
+      errors: { hackatimeProject: "someone-elses isn't one of your hackatime projects" },
+    });
+    expect(await svc.addMyHours(t.founder, ["app", " app ", ""], t.token)).toEqual({ ok: true, availableSeconds: 6 * H });
+    expect(await svc.addMyHours(t.founder, [], t.token)).toEqual({ ok: false, errors: { hackatimeProject: "pick a hackatime project" } });
+  });
+
+  it("takes every ticked project from the form", async () => {
+    const t = await spread();
+    await createSession(t.founder.id);
+    await saveHackatimeToken(t.founder.id, t.token);
+    const hours = new FormData();
+    hours.append("hackatimeProject", "app");
+    hours.append("hackatimeProject", "docs");
+    await expect(addMyHoursAction(null, hours)).rejects.toThrow(/NEXT_REDIRECT/);
+    expect(await mine(t)).toMatchObject({ project: "app and docs", availableSeconds: 8 * H });
+  });
+
+  it("doesn't count the hours of an application paid with several projects again", async () => {
+    const u = await makeUser();
+    const token = hackatime(u, [{ name: "app", total_seconds: 3 * H }, { name: "api", total_seconds: 4 * H }, { name: "docs", total_seconds: 9 * H }]);
+    const r = await submitApplication(u, { ...projectInput, hackatimeProject: undefined, hackatimeProjects: ["app", "api"] }, token);
+    if (!r.ok) throw new Error("setup");
+    await forceDecision(r.id, "approved", (await makeUser()).id);
+    fake.projects.set(u.hcId, [{ name: "app", total_seconds: 10 * H }, { name: "api", total_seconds: 4 * H }, { name: "docs", total_seconds: 9 * H }]);
+    expect(await svc.addMyHours(u, ["app", "api", "docs"], token)).toEqual({ ok: true, availableSeconds: 7 * H + 0 + 9 * H });
+  });
+});
+
 describe("saving and submitting", () => {
   async function readyTeam() {
     const t = await aidTeam(1);

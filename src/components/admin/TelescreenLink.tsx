@@ -1,21 +1,25 @@
 import type { ApplicationView } from "@/lib/applications/service";
-import type { ProjectContent } from "@/lib/applications/shared";
+import { hackatimeProjectNames, type ProjectContent } from "@/lib/applications/shared";
 import { telescreenUrl } from "@/lib/telescreen";
 
-/** A button that opens one person's Hackatime project in Telescreen. */
-export function TelescreenButton({ id, project, note }: { id: string; project: string; note?: string }) {
+/** Buttons that open one person's Hackatime project, or each of several, in Telescreen. */
+export function TelescreenButton({ id, project, note }: { id: string; project: string | string[]; note?: string }) {
+  const projects = typeof project === "string" ? [project] : project;
   return (
     <div className="stack-sm">
-      <a
-        href={telescreenUrl(id, project)}
-        className="button quiet"
-        rel="noopener noreferrer"
-        target="_blank"
-        data-testid="telescreen-link"
-        style={{ justifySelf: "start" }}
-      >
-        Open “{project}” in Telescreen ↗
-      </a>
+      {projects.map((p) => (
+        <a
+          key={p}
+          href={telescreenUrl(id, p)}
+          className="button quiet"
+          rel="noopener noreferrer"
+          target="_blank"
+          data-testid="telescreen-link"
+          style={{ justifySelf: "start" }}
+        >
+          Open “{p}” in Telescreen ↗
+        </a>
+      ))}
       <p className="small muted">
         hackatime id {id}
         {note}
@@ -27,7 +31,7 @@ export function TelescreenButton({ id, project, note }: { id: string; project: s
 /** Opens the applicant's Hackatime project in Telescreen. Project applications only. */
 export function TelescreenLink({ app, fallbackId }: { app: ApplicationView; fallbackId: string | null }) {
   if (app.kind !== "project") return null;
-  const project = (app.content as ProjectContent).hackatimeProject;
+  const project = hackatimeProjectNames(app.content as ProjectContent);
   const id = app.hackatimeId ?? fallbackId;
   if (!id) {
     return (

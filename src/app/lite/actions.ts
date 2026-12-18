@@ -2,24 +2,41 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import type { ShipInput } from "@/lib/applications/shared";
 import { safeNext } from "@/lib/auth/flow-cookie";
+import { deliverDue } from "@/lib/lite/ari-review";
 import { readHackatimeToken } from "@/lib/hackatime";
 import { liteActionUser } from "@/lib/lite/guards";
 import { dismissChecklist, markTourSeen } from "@/lib/lite/onboarding";
 import { addLapseEntry, deleteLapseEntry, type LapseErrors } from "@/lib/lite/log";
 import { joinLite } from "@/lib/lite/participants";
-import { createProject, setProjectHidden, updateProject, type ProjectErrors } from "@/lib/lite/projects";
+import type { PanelId } from "@/lib/lite/garage/room";
+import { addHackatimeLinks, createProject, setActiveProject, setProjectHidden, updateProject, type ProjectErrors } from "@/lib/lite/projects";
 import { saveLiteShip, type LiteShipErrors } from "@/lib/lite/ships";
 import { screenshotFromForm } from "@/lib/screenshots/upload";
 
 // Server actions for Lite participants. Redirect paths are as the Lite host serves them.
+// Everything a participant does to a project happens in the garage, so that is where each action
+// returns: to the panel it was sent from, showing the project it acted on, with a word on what happened.
+
+/** The garage, with a panel open (or none), a project shown and a notice to give once. */
+function hq(panel: PanelId | null, projectId: string | null, notice: Record<string, string> = {}): string {
+  const q = new URLSearchParams();
+  if (panel) q.set("at", panel);
+  if (projectId) q.set("project", projectId);
+  for (const [k, v] of Object.entries(notice)) q.set(k, v);
+  return `/hq?${q}`;
+}
 
 const EXPIRED = "your session expired. sign in again, then try again";
 const str = (form: FormData, key: string) => {
   const v = form.get(key);
   return typeof v === "string" ? v : undefined;
 };
+
+/** Every value ticked under one name. */
+const ticked = (form: FormData, key: string) => form.getAll(key).filter((v): v is string => typeof v === "string");
 
 export type JoinState = { error: string } | null;
 
@@ -38,11 +55,21 @@ export async function createProjectAction(_prev: ProjectState, form: FormData): 
   if (!user) return { errors: { form: EXPIRED } };
   const r = await createProject(
     user,
-    { name: str(form, "name"), description: str(form, "description"), hackatimeProject: str(form, "hackatimeProject") },
+    { name: str(form, "name"), description: str(form, "description"), hackatimeProjects: ticked(form, "hackatimeProject") },
     await readHackatimeToken(user.id),
   );
   if (!r.ok) return { errors: r.errors };
-  redirect(`/projects/${r.id}?created=1`);
+  redirect(hq("bench", r.id, { created: "1" }));
+}
+
+/** Links more Hackatime projects to one of the participant's own projects. Their time counts from now on. */
+export async function addHackatimeLinksAction(_prev: ProjectState, form: FormData): Promise<ProjectState> {
+  const user = await liteActionUser();
+  if (!user) return { errors: { form: EXPIRED } };
+  const id = str(form, "projectId") ?? "";
+  const r = await addHackatimeLinks(user, id, ticked(form, "hackatimeProject"), await readHackatimeToken(user.id));
+  if (!r.ok) return { errors: r.errors };
+  redirect(hq("board", id, { linked: String(r.added.length) }));
 }
 
 export async function updateProjectAction(_prev: ProjectState, form: FormData): Promise<ProjectState> {
@@ -51,14 +78,21 @@ export async function updateProjectAction(_prev: ProjectState, form: FormData): 
   const id = str(form, "projectId") ?? "";
   const r = await updateProject(user, id, { name: str(form, "name"), description: str(form, "description") });
   if (!r.ok) return { errors: r.errors };
-  redirect(`/projects/${id}?saved=1`);
+  redirect(hq("board", id, { saved: "1" }));
 }
 
 export async function setHiddenAction(form: FormData) {
   const user = await liteActionUser();
   const id = str(form, "projectId") ?? "";
   if (!user || !(await setProjectHidden(user, id, str(form, "hidden") === "1"))) redirect("/dashboard");
-  redirect(`/projects/${id}?visibility=${str(form, "hidden") === "1" ? "hidden" : "public"}`);
+  redirect(hq("board", id, { visibility: str(form, "hidden") === "1" ? "hidden" : "public" }));
+}
+
+/** Makes one of the participant's own projects the one their garage shows. */
+export async function setActiveProjectAction(form: FormData) {
+  const user = await liteActionUser();
+  if (!user || !(await setActiveProject(user, str(form, "projectId") ?? ""))) redirect("/dashboard");
+  redirect(hq("board", null, { active: "1" }));
 }
 
 export type LapseState = { errors: LapseErrors } | null;
@@ -68,16 +102,17 @@ export async function addLapseAction(_prev: LapseState, form: FormData): Promise
   if (!user) return { errors: { form: EXPIRED } };
   const projectId = str(form, "projectId") ?? "";
   // No day is read from the form: an entry is always dated today.
-  const r = await addLapseEntry(user, { projectId, url: str(form, "url"), minutes: str(form, "minutes"), journal: str(form, "journal") });
+  // Nor a duration: whatever else the form holds, time only ever comes from Hackatime.
+  const r = await addLapseEntry(user, { projectId, kind: str(form, "kind"), url: str(form, "url"), journal: str(form, "journal") });
   if (!r.ok) return { errors: r.errors };
-  redirect(`/projects/${projectId}?lapse=added#log`);
+  redirect(hq("bench", projectId, { lapse: "added" }));
 }
 
 export async function deleteLapseAction(form: FormData) {
   const user = await liteActionUser();
   const projectId = str(form, "projectId") ?? "";
   const ok = !!user && (await deleteLapseEntry(user, str(form, "entryId") ?? ""));
-  redirect(`/projects/${projectId}?lapse=${ok ? "deleted" : "locked"}#log`);
+  redirect(hq("bench", projectId, { lapse: ok ? "deleted" : "locked" }));
 }
 
 export type LiteShipState = { errors: LiteShipErrors } | null;
@@ -94,14 +129,24 @@ export async function saveLiteShipAction(_prev: LiteShipState, form: FormData): 
     hackatimeToken: submit ? await readHackatimeToken(user.id) : null,
   });
   if (!r.ok) return { errors: r.errors };
-  redirect(`/projects/${projectId}?ship=${submit ? "submitted" : "saved"}#ship`);
+  // Off to Ari once this response is on its way. A failure here is retried by the loop in instrumentation.ts.
+  if (submit) {
+    after(() =>
+      deliverDue().catch((e: unknown) => {
+        console.error("ari delivery after submit failed:", e instanceof Error ? e.name : "unknown");
+      }),
+    );
+  }
+  // A sent ship leaves the table: the room is shown, with no panel over it.
+  redirect(submit ? hq(null, projectId, { ship: "submitted" }) : hq("table", projectId, { pack: "1", ship: "saved" }));
 }
 
-/** Finishing or skipping the dashboard tour. Says nothing back: the tour has already closed on screen. */
+/** Finishing or skipping the tour. Says nothing back: the tour has already closed on screen. */
 export async function tourSeenAction() {
   await markTourSeen();
-  // Drops the browser's cached copy of the dashboard, so going back to it doesn't start the tour again.
+  // Drops the browser's cached copies of the two pages that host it, so going back to one doesn't start the tour again.
   revalidatePath("/dashboard");
+  revalidatePath("/hq");
 }
 
 export async function dismissChecklistAction() {

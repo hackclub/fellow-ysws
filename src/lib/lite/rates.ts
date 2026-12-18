@@ -15,7 +15,7 @@ export type RateResult = { ok: true; rate: number } | { ok: false; error: string
 export async function setRate(raw: string, now: Date = new Date()): Promise<RateResult> {
   const admin = await assertLiteAdmin();
   const rate = parseRate(raw);
-  if (rate === null) return { ok: false, error: "enter coins per hour as a number, like 10 or 12.50" };
+  if (rate === null) return { ok: false, error: "enter alt coins per hour as a number, like 10 or 12.50" };
   await db().insert(liteRates).values({ coinsPerHour: rate, effectiveAt: now, setByUserId: admin.id });
   return { ok: true, rate };
 }

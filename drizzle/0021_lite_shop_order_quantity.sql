@@ -1,0 +1,2 @@
+ALTER TABLE "lite_shop_orders" ADD COLUMN "quantity" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "lite_shop_orders" ADD CONSTRAINT "lite_shop_orders_quantity_range" CHECK ("lite_shop_orders"."quantity" BETWEEN 1 AND 10);

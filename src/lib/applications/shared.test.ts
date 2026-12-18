@@ -87,6 +87,41 @@ describe("validateApplication — project path", () => {
   );
 });
 
+describe("validateApplication — several Hackatime projects", () => {
+  const picked = (names: string[]): ApplicationInput => ({ ...project, hackatimeProject: undefined, hackatimeProjects: names });
+
+  it("keeps every project ticked, in order, with the first as the project", () => {
+    const r = validateApplication(picked(["app", " api ", "app", ""]));
+    expect(r.ok && r.value.content).toMatchObject({
+      hackatimeProject: "app",
+      hackatimeProjects: [{ name: "app", seconds: 0 }, { name: "api", seconds: 0 }],
+    });
+  });
+
+  it("stores one ticked project exactly like a single pick", () => {
+    const one = validateApplication(picked(["big-project"]));
+    expect(one).toEqual(validateApplication(project));
+    expect(one.ok && one.value.content).not.toHaveProperty("hackatimeProjects");
+  });
+
+  it("asks for a project when none is ticked, and stops at 10", () => {
+    const none = validateApplication(picked([]));
+    expect(!none.ok && none.errors.hackatimeProject).toBe("pick a hackatime project");
+    expect(missingItems(picked([]))).toContain("a hackatime project");
+    expect(missingItems(picked(["app"]))).not.toContain("a hackatime project");
+    const many = validateApplication(picked(Array.from({ length: 11 }, (_, i) => `p${i}`)));
+    expect(!many.ok && many.errors.hackatimeProject).toBe("pick up to 10 hackatime projects");
+  });
+
+  it("does the same for a partner's project", () => {
+    const partner: PartnerProjectInput = { codeUrl: project.codeUrl, playableUrl: project.playableUrl, description: "d", heardFrom: "x", hackatimeProjects: ["a", "b"] };
+    const r = validatePartnerProject(partner);
+    expect(r.ok && r.value).toMatchObject({ hackatimeProject: "a", hackatimeProjects: [{ name: "a", seconds: 0 }, { name: "b", seconds: 0 }] });
+    const none = validatePartnerProject({ ...partner, hackatimeProjects: [] });
+    expect(!none.ok && none.errors.hackatimeProject).toBe("pick a hackatime project");
+  });
+});
+
 describe("validateApplication — aid path", () => {
   it("accepts a complete aid application with no project fields", () => {
     const r = validateApplication(aid);

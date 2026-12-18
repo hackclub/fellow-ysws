@@ -3,8 +3,8 @@ import { computeStreak, isProductive, multiplierForStreakDay, type DayTotals } f
 import { addDays, type Day } from "./time";
 
 const M = 60;
-const code = (minutes: number): DayTotals => ({ hackatimeSeconds: minutes * M, lapseSeconds: 0 });
-const lapse = (minutes: number): DayTotals => ({ hackatimeSeconds: 0, lapseSeconds: minutes * M });
+const code = (minutes: number): DayTotals => ({ technicalSeconds: minutes * M, businessSeconds: 0 });
+const lapse = (minutes: number): DayTotals => ({ technicalSeconds: 0, businessSeconds: minutes * M });
 const START: Day = "2026-01-01";
 /** `n` productive days in a row starting at START. */
 const run = (n: number, from: Day = START) => new Map<Day, DayTotals>(Array.from({ length: n }, (_, i) => [addDays(from, i), code(45)]));
@@ -18,7 +18,7 @@ describe("productive day", () => {
   });
 
   it("never adds the two sources together", () => {
-    expect(isProductive({ hackatimeSeconds: 20 * M, lapseSeconds: 20 * M })).toBe(false);
+    expect(isProductive({ technicalSeconds: 20 * M, businessSeconds: 20 * M })).toBe(false);
   });
 });
 

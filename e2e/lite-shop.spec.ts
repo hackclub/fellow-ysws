@@ -37,7 +37,7 @@ async function addItem(admin: Page, item: { name: string; price: string; stock?:
   await admin.goto(lite("/admin/shop"));
   await admin.getByLabel("Item name").fill(item.name);
   await admin.getByLabel("Description").fill(`${item.name}, sent by post`);
-  await admin.getByLabel("Price in coins").fill(item.price);
+  await admin.getByLabel("Price in alt coins").fill(item.price);
   if (item.stock) await admin.getByLabel("How many are left").fill(item.stock);
   if (item.picture) await admin.getByLabel("Picture").setInputFiles("test/fixtures/screenshots/shot.png");
   await admin.getByRole("button", { name: "Add item" }).click();
@@ -81,8 +81,8 @@ test.describe("the dashboard", () => {
 
     for (const [place, path, heading] of [
       ["facebook", "/projects", /projects/i],
-      ["amazon", "/shop", "Spend your coins"],
-      ["hq", "/hq", /./],
+      ["amazon", "/shop", "Spend your alt coins"],
+      ["hq", "/hq", "HQ is built for a desktop."],
     ] as const) {
       await page.goto(lite("/dashboard"));
       await places.locator(`[data-place=${place}]`).click();
@@ -251,11 +251,22 @@ test.describe("the dashboard", () => {
   test("has no navigation bar anywhere once signed in, only the way back to the city", async ({ page }) => {
     await join(page, "ident!lite-barless");
     await expect(page.locator("header")).toHaveCount(0);
-    for (const path of ["/hq", "/projects", "/projects/new"]) {
-      await page.goto(lite(path));
-      await expect(page.locator("header")).toHaveCount(0);
-      await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["← Back to the city"]);
-    }
+    // The public projects are inside their own frame: no site navigation, no link above the page,
+    // and the frame's last link is the way back.
+    await page.goto(lite("/projects"));
+    await expect(page.locator("header.site-header")).toHaveCount(0);
+    await expect(page.getByTestId("lite-back")).toHaveCount(0);
+    await expect(page.getByTestId("fb-frame").getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["home", "my projects", "back to the city"]);
+    // HQ is the garage: its own masthead and none of the site's navigation, and the way back is its door.
+    await page.goto(lite("/hq"));
+    await expect(page.locator("header.site-header")).toHaveCount(0);
+    await expect(page.locator("header:not(.garage-panel-head)")).toHaveClass("garage-mast");
+    await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Garage" }).getByRole("link")).toHaveText([/garage door/i]);
+    expect((await page.locator(".garage-mast").boundingBox())!.y).toBeLessThan(20);
+    await page.getByRole("navigation", { name: "Garage" }).getByRole("link", { name: /garage door/i }).click();
+    await expect(page).toHaveURL(lite("/dashboard"));
+    await page.goto(lite("/projects"));
     await page.getByRole("link", { name: "Back to the city" }).click();
     await expect(page).toHaveURL(lite("/dashboard"));
     // The shop has nothing above its own bar; the way back is part of the bar.
@@ -295,12 +306,12 @@ test.describe("the shop", () => {
     await expect(page.getByTestId("shop-balance")).toHaveText("0.00");
   });
 
-  test("an admin stocks the shop; a participant buys, sees the order, and gets coins back on a refund", async ({ page, browser }) => {
+  test("an admin stocks the shop; a participant buys, sees the order, and gets alt coins back on a refund", async ({ page, browser }) => {
     const sub = "ident!lite-buyer";
     const admin = await signInAdmin(browser);
     await addItem(admin, { name: "Sticker pack", price: "40", picture: true });
     await addItem(admin, { name: "Hoodie", price: "90", stock: "1" });
-    await admin.getByLabel("Price in coins").fill("0");
+    await admin.getByLabel("Price in alt coins").fill("0");
     await admin.getByLabel("Item name").fill("Free lunch");
     await admin.getByRole("button", { name: "Add item" }).click();
     await expect(admin.getByRole("alert").first()).toBeVisible();
@@ -322,12 +333,12 @@ test.describe("the shop", () => {
     // Buy the stickers: the address comes from Hack Club Auth and is shown before anything is spent.
     await startBuying(page, sub, "Sticker pack");
     await expect(page.getByTestId("confirm-item")).toHaveText("Sticker pack");
-    await expect(page.getByTestId("confirm-price")).toHaveText("40.00 coins");
+    await expect(page.getByTestId("confirm-price")).toHaveText("40.00 alt coins");
     await expect(page.getByTestId("confirm-address")).toContainText("15 Falls Rd");
     expect(await query("SELECT 1 FROM lite_shop_orders")).toEqual([]);
-    await page.getByRole("button", { name: "Buy for 40.00 coins" }).click();
+    await page.getByRole("button", { name: "Buy for 40.00 alt coins" }).click();
     await expect(page).toHaveURL(/\/shop\/orders\?ordered=/);
-    await expect(page.getByTestId("order-placed")).toContainText("ordered: Sticker pack for 40.00 coins");
+    await expect(page.getByTestId("order-placed")).toContainText("ordered: Sticker pack for 40.00 alt coins");
     await expect(page.getByTestId("shop-balance")).toHaveText("60.00");
     await expect(page.getByTestId("order-status")).toHaveText(["Waiting"]);
     await expect(page.getByTestId("shop-orders")).toContainText("15 Falls Rd");
@@ -337,7 +348,7 @@ test.describe("the shop", () => {
 
     // 60 coins left: the hoodie is out of reach and says by how much.
     await page.goto(lite("/shop"));
-    await expect(page.getByTestId("shop-short")).toHaveText("30.00 more coins needed");
+    await expect(page.getByTestId("shop-short")).toHaveText("30.00 more alt coins needed");
     await expect(page.getByRole("link", { name: "Buy Hoodie" })).toHaveCount(0);
     await page.goto(lite("/dashboard"));
     await expect(page.getByTestId("lite-balance")).toHaveText("60.00");
@@ -355,7 +366,7 @@ test.describe("the shop", () => {
 
     // Refunding a sent order warns first, then returns the coins.
     await expect(admin.getByTestId("lite-admin-refund-warning")).toBeVisible();
-    await admin.getByRole("button", { name: "Refund 40.00 coins" }).click();
+    await admin.getByRole("button", { name: "Refund 40.00 alt coins" }).click();
     await expect(admin.getByTestId("lite-admin-order-status")).toHaveText("Refunded");
     await expect(admin.getByRole("button", { name: /Refund/ })).toHaveCount(0);
     await page.reload();
@@ -364,26 +375,46 @@ test.describe("the shop", () => {
 
     // Buy the last hoodie, then refund it while it waits: the unit goes back on the shelf.
     await startBuying(page, sub, "Hoodie");
-    await page.getByRole("button", { name: "Buy for 90.00 coins" }).click();
+    await page.getByRole("button", { name: "Buy for 90.00 alt coins" }).click();
     await expect(page.getByTestId("shop-balance")).toHaveText("10.00");
     await page.goto(lite("/shop"));
     await expect(page.getByText("Sold out", { exact: true })).toBeVisible();
     await admin.goto(lite("/admin/orders?status=waiting"));
     await admin.getByTestId("lite-admin-orders").getByRole("link").first().click();
-    await admin.getByRole("button", { name: "Refund 90.00 coins" }).click();
+    await admin.getByRole("button", { name: "Refund 90.00 alt coins" }).click();
     await expect(admin.getByTestId("lite-admin-order-status")).toHaveText("Refunded");
     await page.reload();
     await expect(page.getByText("1 left")).toBeVisible();
+    await expect(page.getByTestId("shop-balance")).toHaveText("100.00");
+
+    // Two at once: the total is shown before it's spent, one order holds both, and a refund returns both.
+    await admin.goto(lite("/admin/orders?status=waiting"));
+    await expect(admin.getByTestId("lite-admin-orders").getByRole("link")).toHaveCount(0);
+    await startBuying(page, sub, "Sticker pack");
+    await expect(page.getByTestId("confirm-quantity").locator("option")).toHaveText(["1", "2"]);
+    await expect(page.getByTestId("confirm-total")).toHaveText("40.00 alt coins");
+    await page.getByTestId("confirm-quantity").selectOption("2");
+    await expect(page.getByTestId("confirm-total")).toHaveText("80.00 alt coins");
+    await expect(page.getByTestId("confirm-left")).toHaveText("20.00");
+    await page.getByRole("button", { name: "Buy for 80.00 alt coins" }).click();
+    await expect(page.getByTestId("order-placed")).toContainText("ordered: Sticker pack × 2 for 80.00 alt coins");
+    await expect(page.getByTestId("shop-balance")).toHaveText("20.00");
+    expect(await query("SELECT price, quantity FROM lite_shop_orders WHERE status = 'waiting'")).toEqual([{ price: 8000, quantity: 2 }]);
+    await admin.reload();
+    await admin.getByTestId("lite-admin-orders").getByRole("link", { name: "Sticker pack × 2" }).click();
+    await expect(admin.getByTestId("lite-admin-order-quantity")).toHaveText("2");
+    await admin.getByRole("button", { name: "Refund 80.00 alt coins" }).click();
+    await page.reload();
     await expect(page.getByTestId("shop-balance")).toHaveText("100.00");
 
     // Removed from sale: gone from the shop, the order history stays.
     await admin.goto(lite("/admin/shop"));
     await admin.getByRole("button", { name: "Remove Hoodie from sale" }).click();
     await expect(admin.getByRole("button", { name: "Put Hoodie back on sale" })).toBeVisible();
-    await page.reload();
+    await page.goto(lite("/shop"));
     await expect(page.getByTestId("shop-items").locator("li")).toHaveText([/Sticker pack/]);
     await page.goto(lite("/shop/orders"));
-    await expect(page.getByTestId("shop-orders").locator("li")).toHaveCount(2);
+    await expect(page.getByTestId("shop-orders").locator("li")).toHaveCount(3);
   });
 
   test("orders nothing when Hack Club Auth has no address, or the buyer declines to share it", async ({ page, browser }) => {
@@ -423,7 +454,7 @@ test.describe("the shop", () => {
     await expect(admin.getByRole("link", { name: "Orders" }).first()).toBeVisible();
     // Editing an item keeps its orders' prices.
     await admin.goto(lite(`/admin/shop/${id}`));
-    await admin.getByLabel("Price in coins").fill("55.5");
+    await admin.getByLabel("Price in alt coins").fill("55.5");
     // Wait for the save to come back before leaving the page.
     await Promise.all([admin.waitForResponse((r) => r.request().method() === "POST"), admin.getByRole("button", { name: "Save item" }).click()]);
     await admin.goto(lite("/admin/shop"));

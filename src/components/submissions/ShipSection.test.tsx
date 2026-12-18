@@ -18,8 +18,14 @@ const ship = (over: Partial<ShipView>): ShipView => ({
   reviewedAt: new Date("2026-12-02"),
   message: null,
   contributions: [
-    { userId: "f", name: "Ana", project: "synth", hackatimeId: "1", loggedSeconds: 30 * H, claimedSeconds: 0, availableSeconds: 30 * H, putInSeconds: 12 * H, readAt: new Date(), airtable: null },
-    { userId: "p", name: "Ben", project: "b", hackatimeId: "2", loggedSeconds: 10 * H, claimedSeconds: 0, availableSeconds: 10 * H, putInSeconds: 8 * H, readAt: new Date(), airtable: null },
+    {
+      userId: "f", name: "Ana", project: "synth", hackatimeId: "1", loggedSeconds: 30 * H, claimedSeconds: 0, availableSeconds: 30 * H, putInSeconds: 12 * H, readAt: new Date(), airtable: null,
+      projects: [{ name: "synth", loggedSeconds: 30 * H, claimedSeconds: 0, availableSeconds: 30 * H, putInSeconds: 12 * H }],
+    },
+    {
+      userId: "p", name: "Ben", project: "b", hackatimeId: "2", loggedSeconds: 10 * H, claimedSeconds: 0, availableSeconds: 10 * H, putInSeconds: 8 * H, readAt: new Date(), airtable: null,
+      projects: [{ name: "b", loggedSeconds: 10 * H, claimedSeconds: 0, availableSeconds: 10 * H, putInSeconds: 8 * H }],
+    },
   ],
   totalSeconds: 20 * H,
   ...over,

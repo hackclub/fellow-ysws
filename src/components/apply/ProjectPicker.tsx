@@ -1,9 +1,10 @@
 "use client";
 
 import {
-  coversFee,
   feeSeconds,
   formatHours,
+  MAX_PICKED_PROJECTS,
+  pickedSeconds,
   type HackatimeProject,
 } from "@/lib/hackatime-shared";
 
@@ -12,6 +13,7 @@ export type ProjectsState =
   | { status: "error"; message: string; reconnect: boolean }
   | { status: "ok"; projects: HackatimeProject[] };
 
+/** One or more of the person's Hackatime projects. The time on the ones picked is added together. */
 export function ProjectPicker({
   state,
   value,
@@ -22,8 +24,9 @@ export function ProjectPicker({
   purpose = "fee",
 }: {
   state: ProjectsState;
-  value: string;
-  onChange: (name: string) => void;
+  /** The picked project names, in the order they were picked. */
+  value: string[];
+  onChange: (names: string[]) => void;
   error?: string;
   /** People on the team, founder included. The fee is 2 hours each. */
   teamSize?: number;
@@ -37,8 +40,8 @@ export function ProjectPicker({
     returnTo === "/apply"
       ? "/auth/hackatime/start"
       : `/auth/hackatime/start?next=${encodeURIComponent(returnTo)}`;
-  const feeHours = feeSeconds(teamSize) / 3600;
-  const shortNote = `needs ${feeHours}h for a team of ${teamSize}`;
+  const fee = feeSeconds(teamSize);
+  const feeHours = fee / 3600;
   if (state.status === "not_connected") {
     return (
       <div className="stack-sm">
@@ -105,22 +108,31 @@ export function ProjectPicker({
     );
   }
 
-  const noneCover =
-    !prototype && !state.projects.some((p) => coversFee(p, teamSize));
+  // Only what is still listed counts: a project that has gone from Hackatime is dropped.
+  const picked = value.filter((name) => state.projects.some((p) => p.name === name));
+  const total = pickedSeconds(state.projects, picked);
+  const everything = state.projects.reduce((sum, p) => sum + p.totalSeconds, 0);
+  const cantCover = !prototype && everything < fee;
+  const full = picked.length >= MAX_PICKED_PROJECTS;
+  const short = !prototype && picked.length > 0 && total < fee;
 
   return (
     <fieldset
       className="stack-sm"
       style={{ border: 0, padding: 0, margin: 0 }}
-      aria-describedby={error ? "project-error" : undefined}
+      aria-describedby={error ? "project-hint project-error" : "project-hint"}
     >
       <legend className="field-label" style={{ marginBottom: 6 }}>
-        Hackatime project
+        Hackatime projects
       </legend>
-      {noneCover && (
+      <p className="small muted" id="project-hint" style={{ margin: 0 }}>
+        pick one, or several if your work is spread across them. their time is
+        added together.
+      </p>
+      {cantCover && (
         <p className="notice" role="status">
-          none of your projects cover {feeHours}h yet. keep building, or remove
-          a partner.
+          all your projects together have {formatHours(everything)}, not the{" "}
+          {feeHours}h you need yet. keep building, or remove a partner.
         </p>
       )}
       <div
@@ -129,9 +141,8 @@ export function ProjectPicker({
         aria-label="Hackatime projects"
         tabIndex={0}
       >
-        {state.projects.map((p, i) => {
-          const short = !prototype && !coversFee(p, teamSize);
-          const noteId = `project-short-${i}`;
+        {state.projects.map((p) => {
+          const checked = picked.includes(p.name);
           return (
             <label
               key={p.name}
@@ -139,17 +150,22 @@ export function ProjectPicker({
               style={{
                 alignItems: "center",
                 padding: "10px 12px",
-                opacity: short ? 0.55 : undefined,
+                opacity: full && !checked ? 0.55 : undefined,
               }}
             >
               <input
-                type="radio"
+                type="checkbox"
                 name="hackatimeProject"
                 value={p.name}
-                checked={!short && value === p.name}
-                disabled={short}
-                aria-describedby={short ? noteId : undefined}
-                onChange={() => onChange(p.name)}
+                checked={checked}
+                disabled={full && !checked}
+                onChange={(e) =>
+                  onChange(
+                    e.target.checked
+                      ? [...picked, p.name]
+                      : picked.filter((name) => name !== p.name),
+                  )
+                }
               />
               <span
                 style={{
@@ -158,16 +174,7 @@ export function ProjectPicker({
                   gap: 12,
                 }}
               >
-                <span
-                  style={{ display: "flex", flexDirection: "column", gap: 2 }}
-                >
-                  <span>{p.name}</span>
-                  {short && (
-                    <span className="small muted" id={noteId}>
-                      {shortNote}
-                    </span>
-                  )}
-                </span>
+                <span>{p.name}</span>
                 <span className="muted">
                   {formatHours(p.totalSeconds)} logged
                 </span>
@@ -176,6 +183,19 @@ export function ProjectPicker({
           );
         })}
       </div>
+      {picked.length > 0 && (
+        <p
+          className={short ? "small field-error" : "small"}
+          style={{ margin: 0 }}
+          data-testid="project-total"
+        >
+          {picked.length === 1 ? "1 project" : `${picked.length} projects`}{" "}
+          picked: {formatHours(total)}
+          {prototype
+            ? " logged."
+            : ` of the ${feeHours}h ${teamSize > 1 ? `a team of ${teamSize} needs` : "you need"}.`}
+        </p>
+      )}
       {error && (
         <p className="field-error" id="project-error" role="alert">
           {error}

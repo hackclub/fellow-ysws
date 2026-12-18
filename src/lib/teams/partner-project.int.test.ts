@@ -147,6 +147,25 @@ describe("Partner adds their own project", () => {
     expect(await save(partners[0], { codeUrl: "https://example.com" })).toMatchObject({ ok: false, errors: { codeUrl: /github/ } });
   });
 
+  it("adds several of the partner's projects together and freezes each one's time", async () => {
+    const { partners } = await teamOf(1);
+    fake.projects.set(partners[0].hcId, [
+      { name: "side-thing", total_seconds: 3 * 3600 + 120 },
+      { name: "side-api", total_seconds: 2 * 3600 },
+    ]);
+    expect(await save(partners[0], { hackatimeProject: undefined, hackatimeProjects: ["side-thing", "side-api"] })).toEqual({ ok: true });
+    const saved = (await t.getMyPartnerProject(partners[0].id))!.project!;
+    expect(saved.seconds).toBe(5 * 3600 + 120);
+    expect(saved.content).toMatchObject({
+      hackatimeProject: "side-thing",
+      hackatimeProjects: [{ name: "side-thing", seconds: 3 * 3600 + 120 }, { name: "side-api", seconds: 2 * 3600 }],
+    });
+    expect(await save(partners[0], { hackatimeProject: undefined, hackatimeProjects: ["side-thing", "nope"] })).toEqual({
+      ok: false,
+      errors: { hackatimeProject: "nope isn't one of your hackatime projects with 2+ hours" },
+    });
+  });
+
   it("needs a Hackatime token and a Hackatime account id", async () => {
     const { partners } = await teamOf(1);
     expect(await savePartnerProjectFromForm(partners[0], partnerInput(), null)).toMatchObject({

@@ -562,6 +562,8 @@ export default function CityScene({
     },
     onSelect: (id) => {
       if (entering.current) return;
+      // On the tour only the building it points at can be entered.
+      if (highlight && id !== highlight) return;
       const { href } = placeById(id);
       if (!href) {
         // A locked building goes nowhere: its padlock rattles and its "opening soon" label shows.

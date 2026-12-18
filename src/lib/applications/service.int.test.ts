@@ -68,6 +68,41 @@ describe("project submissions", () => {
     expect(r2.ok).toBe(false);
   });
 
+  it("adds several picked projects together, and keeps each one's time", async () => {
+    const u = await userWithProjects([
+      { name: "app", total_seconds: 3 * 3600 },
+      { name: "api", total_seconds: 2 * 3600 + 600 },
+      { name: "other", total_seconds: 40 * 3600 },
+    ]);
+    const r = await submitApplication(u, { ...projectInput, hackatimeProject: undefined, hackatimeProjects: ["app", "api"] }, TOKEN);
+    expect(r.ok).toBe(true);
+    const live = (await getApplicantState(u)).live!;
+    expect(live).toMatchObject({ hackatimeSecondsSnapshot: 5 * 3600 + 600, creditedSeconds: 7200 });
+    expect(live.content).toMatchObject({
+      hackatimeProject: "app",
+      hackatimeProjects: [{ name: "app", seconds: 3 * 3600 }, { name: "api", seconds: 2 * 3600 + 600 }],
+    });
+  });
+
+  it("stores one picked project exactly as before, with no list", async () => {
+    const u = await userWithProjects();
+    expect((await submitApplication(u, { ...projectInput, hackatimeProject: undefined, hackatimeProjects: ["big-project"] }, TOKEN)).ok).toBe(true);
+    const content = (await getApplicantState(u)).live!.content;
+    expect(content).toMatchObject({ hackatimeProject: "big-project" });
+    expect(content).not.toHaveProperty("hackatimeProjects");
+  });
+
+  it("refuses when any picked project isn't theirs or is under 2 hours, naming it", async () => {
+    const u = await userWithProjects([{ name: "app", total_seconds: 3 * 3600 }, { name: "tiny", total_seconds: 600 }]);
+    for (const bad of ["tiny", "someone-elses"]) {
+      expect(await submitApplication(u, { ...projectInput, hackatimeProject: undefined, hackatimeProjects: ["app", bad] }, TOKEN)).toEqual({
+        ok: false,
+        errors: { hackatimeProject: `${bad} isn't one of your hackatime projects with 2+ hours` },
+      });
+    }
+    expect(await db().select().from(applications)).toHaveLength(0);
+  });
+
   it("asks to reconnect when there is no Hackatime token, and reports Hackatime outages", async () => {
     const u = await userWithProjects();
     expect(await submitApplication(u, projectInput, null)).toMatchObject({ ok: false, errors: { hackatimeProject: /reconnect/ } });

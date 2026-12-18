@@ -317,6 +317,26 @@ describe("Fee of 2 hours per person", () => {
     expect((await t.getMyTeam(founder.id))!.team.open).toBe(true);
   });
 
+  it("pays the team's fee with several of the founder's projects added together", async () => {
+    const { founder } = await teamOf(3);
+    fake.projects.set(founder.hcId, [
+      { name: "big-project", total_seconds: 5 * 3600 },
+      { name: "side-thing", total_seconds: 2 * 3600 + 600 },
+      { name: "third", total_seconds: 2 * 3600 },
+    ]);
+    const picked = (names: string[]) => ({ ...projectInput, hackatimeProject: undefined, hackatimeProjects: names });
+    // 7h 10m of the 8h four people need.
+    const short = await submitApplication(founder, picked(["big-project", "side-thing"]), founder.token, await version(founder.id));
+    expect(short).toEqual({
+      ok: false,
+      errors: { hackatimeProject: "those projects add up to 7h 10m, and a team of 4 needs 8h. pick more, or ones with more time logged" },
+    });
+    expect(await db().select().from(applications)).toHaveLength(0);
+    const r = await submitApplication(founder, picked(["big-project", "side-thing", "third"]), founder.token, await version(founder.id));
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(await credited(r.id)).toMatchObject({ hackatimeSecondsSnapshot: 9 * 3600 + 600, creditedSeconds: 8 * 3600 });
+  });
+
   it("charges no hours on the aid path, whatever the team size", async () => {
     const { founder } = await teamOf(2);
     const app = await credited(await submitAs(founder, aidInput));

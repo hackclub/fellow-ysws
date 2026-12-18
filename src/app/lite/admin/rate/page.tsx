@@ -21,7 +21,7 @@ export default async function LiteRatePage({ searchParams }: Props) {
       )}
       <p className="small">
         current rate:{" "}
-        <strong data-testid="lite-rate">{rates.length ? `${formatCoins(rates[0].rate)} coins per hour` : "not set (days are worth 0 coins)"}</strong>
+        <strong data-testid="lite-rate">{rates.length ? `${formatCoins(rates[0].rate)} alt coins per hour` : "not set (days are worth 0 alt coins)"}</strong>
       </p>
       <p className="small muted">
         a new rate applies to days that begin after you set it. a day that has already begun keeps the rate it started with, and paid days never change.

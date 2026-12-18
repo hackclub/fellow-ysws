@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fake, installFakeProviders } from "../../../test/fake-providers";
 import { disableUnified, enableUnified } from "../../../test/unified";
-import { emailFormula, lookupEmail } from "./lookup";
+import { emailFormula, lookupEmail, lookupPerson, programName } from "./lookup";
 
 beforeEach(() => {
   fake.reset();
@@ -83,5 +83,32 @@ describe("lookupEmail", () => {
     await lookupEmail("ana@example.com");
     expect(fake.unifiedCalls[0].formula).toBe("LOWER(TRIM({Work Email})) = 'ana@example.com'");
     expect(fake.unifiedCalls[0].fields).toEqual(["Work Email"]);
+  });
+
+  it("reads the program off a known person's record when the program field is set", async () => {
+    enableUnified({ UNIFIED_PROGRAM_FIELD: "YSWS Name" });
+    fake.unifiedEmails.add("ana@example.com");
+    fake.unifiedPrograms.set("ana@example.com", ["Summer of Making"]);
+    expect(await lookupPerson("ana@example.com")).toEqual({ result: "known", program: "Summer of Making" });
+    expect(fake.unifiedCalls[0].fields).toEqual(["Email", "YSWS Name"]);
+    expect(await lookupPerson("ben@example.com")).toEqual({ result: "new", program: null });
+  });
+
+  it("has no program when the field isn't set, the cell is empty, or it holds record ids", async () => {
+    fake.unifiedEmails.add("ana@example.com");
+    fake.unifiedPrograms.set("ana@example.com", "Summer of Making");
+    expect(await lookupPerson("ana@example.com")).toEqual({ result: "known", program: null });
+    enableUnified({ UNIFIED_PROGRAM_FIELD: "YSWS" });
+    fake.unifiedPrograms.set("ana@example.com", ["recABCDEFGHIJKLMN"]);
+    expect(await lookupPerson("ana@example.com")).toEqual({ result: "known", program: null });
+    fake.unifiedPrograms.delete("ana@example.com");
+    expect(await lookupPerson("ana@example.com")).toEqual({ result: "known", program: null });
+  });
+
+  it("tidies a program name and refuses anything that isn't text", () => {
+    expect(programName("  Summer\n of   Making ")).toBe("Summer of Making");
+    expect(programName(["High Seas", "Arcade"])).toBe("High Seas");
+    expect(programName("x".repeat(200))).toHaveLength(80);
+    for (const cell of [undefined, null, "", "   ", 7, {}, [], [{ name: "x" }]]) expect(programName(cell)).toBeNull();
   });
 });

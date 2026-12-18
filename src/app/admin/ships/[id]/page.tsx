@@ -76,6 +76,15 @@ export default async function AdminShip({ params }: PageProps<"/admin/ships/[id]
                     <td>{c.name}</td>
                     <td>
                       {c.project} <span className="small muted">({c.hackatimeId})</span>
+                      {c.projects.length > 1 && (
+                        <ul className="small muted" style={{ margin: "4px 0 0", paddingLeft: 16 }} data-testid="ship-admin-projects">
+                          {c.projects.map((p) => (
+                            <li key={p.name}>
+                              {p.name}: {formatHours(p.loggedSeconds)} logged, {formatHours(p.claimedSeconds)} claimed before, {formatHours(p.putInSeconds)} in this ship
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </td>
                     <td>{formatHours(c.loggedSeconds)}</td>
                     <td>{formatHours(c.claimedSeconds)}</td>

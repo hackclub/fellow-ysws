@@ -1,5 +1,6 @@
 // Pure application rules shared by the form (client) and the server.
 import { z } from "zod";
+import { MAX_PICKED_PROJECTS, pickedNames } from "@/lib/hackatime-shared";
 
 export type ApplicationKind = "project" | "aid";
 export type ApplicationStatus = "submitted" | "interview" | "approved" | "rejected_cut" | "rejected_malformed" | "rejected_fraud";
@@ -23,8 +24,14 @@ export const ADMIN_LABEL: Record<ApplicationStatus, string> = {
   rejected_fraud: "Rejected — fraud",
 };
 
+/** One Hackatime project picked to pay with, and the time logged on it when it was read. */
+export type HackatimePick = { name: string; seconds: number };
+
 export type ProjectContent = {
+  /** The Hackatime project picked. When several were, the first of them. */
   hackatimeProject: string;
+  /** Every Hackatime project picked, when there was more than one. Their time is added together. */
+  hackatimeProjects?: HackatimePick[];
   codeUrl: string;
   playableUrl: string;
   description: string;
@@ -37,6 +44,7 @@ export type ProjectContent = {
 /** A partner's own project in "each pays" mode: the project fields, without a video. */
 export type PartnerProjectContent = {
   hackatimeProject: string;
+  hackatimeProjects?: HackatimePick[];
   codeUrl: string;
   playableUrl: string;
   description: string;
@@ -44,10 +52,35 @@ export type PartnerProjectContent = {
   screenshotKey?: string;
 };
 
-/** Raw partner-project form input. */
-export type PartnerProjectInput = Partial<Record<Exclude<keyof PartnerProjectContent, "screenshotKey">, string>>;
+/**
+ * The Hackatime projects an application (or a partner's project) was paid with. With one project
+ * its time is `totalSeconds`, the snapshot stored beside the content.
+ */
+export function hackatimePicks(content: Pick<ProjectContent, "hackatimeProject" | "hackatimeProjects">, totalSeconds: number): HackatimePick[] {
+  return content.hackatimeProjects?.length ? content.hackatimeProjects : [{ name: content.hackatimeProject, seconds: totalSeconds }];
+}
 
-export type PartnerProjectErrors = Partial<Record<keyof PartnerProjectInput | "form" | "screenshot", string>>;
+/** The names of the Hackatime projects picked, in the order they were picked. */
+export function hackatimeProjectNames(content: Pick<ProjectContent, "hackatimeProject" | "hackatimeProjects">): string[] {
+  return hackatimePicks(content, 0).map((p) => p.name);
+}
+
+/**
+ * Puts the picked projects on validated content, each with the time read from Hackatime. With one
+ * project the content is exactly as it always was.
+ */
+export function withPicks<T extends Pick<ProjectContent, "hackatimeProject" | "hackatimeProjects">>(content: T, picks: HackatimePick[]): T {
+  const rest = { ...content, hackatimeProject: picks[0]?.name ?? content.hackatimeProject };
+  delete rest.hackatimeProjects;
+  return picks.length > 1 ? { ...rest, hackatimeProjects: picks } : rest;
+}
+
+/** Raw partner-project form input. `hackatimeProjects` is every project ticked; `hackatimeProject` alone still works for one. */
+export type PartnerProjectInput = Partial<Record<Exclude<keyof PartnerProjectContent, "screenshotKey" | "hackatimeProjects">, string>> & {
+  hackatimeProjects?: string[];
+};
+
+export type PartnerProjectErrors = Partial<Record<Exclude<keyof PartnerProjectInput, "hackatimeProjects"> | "form" | "screenshot", string>>;
 
 /**
  * Automatic aid (a team with someone new to Hack Club) asks for no reason and only the video
@@ -66,6 +99,8 @@ export type ApplicationContent = ProjectContent | AidContent;
 export type ApplicationInput = {
   kind: ApplicationKind;
   hackatimeProject?: string;
+  /** Every Hackatime project ticked. `hackatimeProject` alone still works for one. */
+  hackatimeProjects?: string[];
   codeUrl?: string;
   playableUrl?: string;
   description?: string;
@@ -78,7 +113,7 @@ export type ApplicationInput = {
 };
 
 /** `team` is set when the team changed after the form loaded, so the founder can review it. */
-export type FieldErrors = Partial<Record<keyof ApplicationInput | "form" | "team" | "screenshot", string>>;
+export type FieldErrors = Partial<Record<Exclude<keyof ApplicationInput, "hackatimeProjects"> | "form" | "team" | "screenshot", string>>;
 
 const GITHUB_REPO = /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]+?)(?:\.git)?\/?(?:[/?#].*)?$/;
 
@@ -197,6 +232,13 @@ const projectFields = {
   heardFrom: text("how you heard about us", LIMITS.heardFrom),
 };
 
+const TOO_MANY_PROJECTS = `pick up to ${MAX_PICKED_PROJECTS} hackatime projects`;
+
+/** The projects a form picked: the ticked list, or the single name older callers send. */
+function namesFrom(input: { hackatimeProject?: string; hackatimeProjects?: string[] }): string[] {
+  return pickedNames(input.hackatimeProjects?.length ? input.hackatimeProjects : [input.hackatimeProject]);
+}
+
 const projectSchema = z.object({ kind: z.literal("project"), ...projectFields, videoUrl });
 
 const partnerProjectSchema = z.object(projectFields);
@@ -231,19 +273,22 @@ export function validateApplication(
   { autoAid = false }: { autoAid?: boolean } = {},
 ): { ok: true; value: ValidApplication } | { ok: false; errors: FieldErrors } {
   const schema = input.kind === "aid" ? (autoAid ? autoAidSchema : aidSchema) : projectSchema;
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
+  const names = namesFrom(input);
+  const parsed = schema.safeParse({ ...input, hackatimeProject: names[0] });
+  if (!parsed.success || (input.kind === "project" && names.length > MAX_PICKED_PROJECTS)) {
     const errors: FieldErrors = {};
-    for (const issue of parsed.error.issues) {
-      const key = (issue.path[0] as keyof ApplicationInput | undefined) ?? "form";
+    for (const issue of parsed.error?.issues ?? []) {
+      const key = (issue.path[0] as keyof FieldErrors | undefined) ?? "form";
       errors[key] ??= issue.message;
     }
+    if (input.kind === "project" && names.length > MAX_PICKED_PROJECTS) errors.hackatimeProject ??= TOO_MANY_PROJECTS;
     return { ok: false, errors };
   }
   const d = parsed.data;
   if (d.kind === "project") {
     const { kind, ...content } = d;
-    return { ok: true, value: { kind, content } };
+    // The time on each is read from Hackatime by the caller, which is what fills it in.
+    return { ok: true, value: { kind, content: withPicks(content, names.map((name) => ({ name, seconds: 0 }))) } };
   }
   if (autoAid) {
     return {
@@ -269,13 +314,17 @@ export function validateApplication(
 export function validatePartnerProject(
   input: PartnerProjectInput,
 ): { ok: true; value: PartnerProjectContent } | { ok: false; errors: PartnerProjectErrors } {
-  const parsed = partnerProjectSchema.safeParse(input);
-  if (parsed.success) return { ok: true, value: parsed.data };
+  const names = namesFrom(input);
+  const parsed = partnerProjectSchema.safeParse({ ...input, hackatimeProject: names[0] });
+  if (parsed.success && names.length <= MAX_PICKED_PROJECTS) {
+    return { ok: true, value: withPicks(parsed.data, names.map((name) => ({ name, seconds: 0 }))) };
+  }
   const errors: PartnerProjectErrors = {};
-  for (const issue of parsed.error.issues) {
-    const key = (issue.path[0] as keyof PartnerProjectInput | undefined) ?? "form";
+  for (const issue of parsed.error?.issues ?? []) {
+    const key = (issue.path[0] as keyof PartnerProjectErrors | undefined) ?? "form";
     errors[key] ??= issue.message;
   }
+  if (names.length > MAX_PICKED_PROJECTS) errors.hackatimeProject ??= TOO_MANY_PROJECTS;
   return { ok: false, errors };
 }
 
@@ -284,7 +333,7 @@ export function missingItems(input: ApplicationInput, { autoAid = false }: { aut
   const blank = (v?: string) => !v || v.trim() === "";
   const out: string[] = [];
   if (input.kind === "project") {
-    if (blank(input.hackatimeProject)) out.push("a hackatime project");
+    if (!namesFrom(input).length) out.push("a hackatime project");
     if (blank(input.codeUrl)) out.push("a code url");
     if (blank(input.playableUrl)) out.push("a playable url");
     if (blank(input.description)) out.push("a description");

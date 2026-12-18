@@ -1,22 +1,24 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { formStartedAction, submitAction, type SubmitState } from "@/app/apply/actions";
 import { Button, Checkbox, Field, Panel, TextArea } from "@/components/ui";
+import { readDraft, wantsAutoSubmit, writeDraft } from "@/lib/applications/draft";
 import { missingItems, type ApplicationInput } from "@/lib/applications/shared";
-import { coversFee, feeSeconds, formatHours } from "@/lib/hackatime-shared";
+import { feeSeconds, formatHours, listProjectNames, pickedSeconds } from "@/lib/hackatime-shared";
 import type { TeamView } from "@/lib/teams/service";
 import { ProjectPicker, type ProjectsState } from "./ProjectPicker";
 import { ScreenshotField, screenshotSelectionError } from "./ScreenshotField";
 import { TeamSection } from "./TeamSection";
+import { useHydrated } from "./useHydrated";
 
 const EXAMPLE_VIDEOS_URL =
   "https://www.youtube.com/watch?v=RJsPYnx4av4&list=PLK7HoSSSROuL9e1bdG_oGEo-jSPuOjw6X";
 
-type Values = Required<Omit<ApplicationInput, "kind">>;
+/** Everything typed or ticked, apart from the Hackatime projects, which are kept as a list beside it. */
+type Values = Required<Omit<ApplicationInput, "kind" | "hackatimeProject" | "hackatimeProjects">>;
 
 const EMPTY: Values = {
-  hackatimeProject: "",
   codeUrl: "",
   playableUrl: "",
   description: "",
@@ -28,16 +30,7 @@ const EMPTY: Values = {
   ackVideoContents: false,
 };
 
-export function ApplyForm({
-  projects,
-  aidAvailable,
-  autoAidAlone = false,
-  defaultAid = false,
-  team: initialTeam = null,
-  appUrl = "",
-  screenshotUrl = null,
-  hasScreenshot = false,
-}: {
+type Props = {
   projects: ProjectsState;
   /** The founder may still ask for aid themselves (their one request). */
   aidAvailable: boolean;
@@ -48,8 +41,37 @@ export function ApplyForm({
   appUrl?: string;
   screenshotUrl?: string | null;
   hasScreenshot?: boolean;
-}) {
+  /** What the server's newcomer lookup said about them. Decides what answers kept from before sign-in lead to. */
+  newcomerCheck?: { result: "new" | "known" | "unchecked"; program: string | null };
+  /** Answers kept from before sign-in may be submitted without another press (a first application, no team). */
+  canAutoSubmit?: boolean;
+};
+
+/**
+ * The signed-in application. Answers kept in the browser from before sign-in (PreApplyForm) fill it
+ * in; it remounts once the browser's storage can be read.
+ */
+export function ApplyForm(props: Props) {
+  const hydrated = useHydrated();
+  return <Application key={hydrated ? "ready" : "ssr"} restore={hydrated} {...props} />;
+}
+
+function Application({
+  projects,
+  aidAvailable,
+  autoAidAlone = false,
+  defaultAid = false,
+  team: initialTeam = null,
+  appUrl = "",
+  screenshotUrl = null,
+  hasScreenshot = false,
+  newcomerCheck = { result: "unchecked", program: null },
+  canAutoSubmit = false,
+  restore,
+}: Props & { restore: boolean }) {
   const [state, action, pending] = useActionState<SubmitState, FormData>(submitAction, null);
+  // What they filled in before signing in, if anything. Read once; this form never writes answers back.
+  const [draft] = useState(() => (restore ? readDraft() : null));
   const [team, setTeam] = useState<TeamView | null>(initialTeam);
   // When submit finds the team changed, it sends back the current team to review.
   const [seenState, setSeenState] = useState<SubmitState>(null);
@@ -64,7 +86,30 @@ export function ApplyForm({
   const [aidChosen, setAid] = useState((defaultAid && aidAvailable) || autoAid);
   // If the team stops qualifying and the founder has no request left, the aid path closes.
   const aid = aidChosen && canAid;
-  const [v, setV] = useState<Values>(EMPTY);
+  const [v, setV] = useState<Values>(() =>
+    draft ? { ...EMPTY, videoUrl: draft.videoUrl, heardFrom: draft.heardFrom, ackVideoContents: draft.ackVideoContents } : EMPTY,
+  );
+  // They said they were new before signing in, and the lookup doesn't agree (or couldn't answer).
+  const notNew = !!draft?.saidNew && !autoAid && newcomerCheck.result !== "new" ? newcomerCheck : null;
+
+  // Back from the sign-in they started with "continue", and confirmed new: submit what they filled in.
+  const [autoSubmit] = useState(
+    () => canAutoSubmit && autoAidAlone && !initialTeam && newcomerCheck.result === "new" && wantsAutoSubmit(draft),
+  );
+  const autoSubmitDone = useRef(false);
+  useEffect(() => {
+    if (!draft) return;
+    // The continue press is used up by this load whatever happens next, so it's acted on at most once.
+    if (draft.continuedAt !== undefined) writeDraft({ ...draft, continuedAt: undefined });
+    if (!autoSubmit || autoSubmitDone.current) return;
+    autoSubmitDone.current = true;
+    const data = new FormData();
+    data.set("kind", "aid");
+    data.set("videoUrl", draft.videoUrl);
+    data.set("heardFrom", draft.heardFrom);
+    if (draft.ackVideoContents) data.set("ackVideoContents", "on");
+    startTransition(() => action(data));
+  }, [draft, autoSubmit, action]);
   const [screenshot, setScreenshot] = useState<File | null>(null);
   const screenshotError = screenshotSelectionError(screenshot);
   const [started, setStarted] = useState(false);
@@ -83,14 +128,18 @@ export function ApplyForm({
   const waitingPartners = eachPays
     ? team.members.filter((m) => m.role === "partner" && !team.readyPartnerIds.includes(m.userId))
     : [];
-  const selected = projects.status === "ok" ? projects.projects.find((p) => p.name === v.hackatimeProject) : undefined;
-  // A project that stops covering the fee when the team grows is deselected, so it shows up as missing.
-  if (selected && !coversFee(selected, payingFor)) setV((prev) => ({ ...prev, hackatimeProject: "" }));
+  // The Hackatime projects ticked. Their time is added together, and it has to cover the fee: when
+  // the team grows past what they cover, what's still needed shows up as missing.
+  const [picked, setPicked] = useState<string[]>([]);
+  const listed = projects.status === "ok" ? projects.projects : [];
+  const chosen = picked.filter((name) => listed.some((p) => p.name === name));
+  const shortBy = chosen.length ? feeSeconds(payingFor) - pickedSeconds(listed, chosen) : 0;
 
   const errors = state?.errors ?? {};
   const kind = aid ? "aid" : "project";
   const missing = [
-    ...missingItems({ kind, ...v }, { autoAid }),
+    ...missingItems({ kind, ...v, hackatimeProjects: chosen }, { autoAid }),
+    ...(!aid && shortBy > 0 ? [`${formatHours(shortBy)} more on your hackatime projects`] : []),
     ...(!aid && !hasScreenshot && !screenshot ? ["a screenshot of your project"] : []),
     ...(aid ? [] : waitingPartners.map((m) => `${m.name}'s project`)),
   ];
@@ -129,6 +178,19 @@ export function ApplyForm({
     >
       <input type="hidden" name="kind" value={kind} />
 
+      {autoSubmit && pending && (
+        <p className="notice" role="status" data-testid="auto-submitting">
+          you&apos;re new to Hack Club, so we&apos;re submitting your application now.
+        </p>
+      )}
+      {notNew && (
+        <p className="notice" role="status" data-testid="not-new-notice">
+          {notNew.result === "known"
+            ? `it seems that you aren't new to Hack Club${notNew.program ? ` since you shipped to ${notNew.program}` : ""}. please submit a project alongside your application.`
+            : "we couldn't confirm that you're new to Hack Club just now. reload this page to try again, or apply with a project."}
+        </p>
+      )}
+
       <section className="stack-sm" aria-label="Application type">
         <Checkbox
           name="requestAid"
@@ -165,20 +227,23 @@ export function ApplyForm({
             </h2>
             <ul className="bullets small">
               <li>it doesn&apos;t have to be your startup. anything you&apos;ve shipped counts.</li>
-              <li>we list hackatime projects with at least 2 hours logged.</li>
+              <li>we list hackatime projects with at least 2 hours logged. pick more than one and their time is added together.</li>
               {eachPays ? (
-                <li>everyone on your team pays their own 2 hours, so your project only needs 2 hours.</li>
+                <li>everyone on your team pays their own 2 hours, so you only need 2 hours.</li>
               ) : (
                 <li>
-                  the project pays 2 hours for each person on your team, so it needs at least {feeHours} hours
+                  what you pick pays 2 hours for each person on your team, so it needs at least {feeHours} hours
                   {teamSize > 1 ? ` for a team of ${teamSize}` : ""}.
                 </li>
               )}
             </ul>
             <ProjectPicker
               state={projects}
-              value={v.hackatimeProject}
-              onChange={set("hackatimeProject")}
+              value={chosen}
+              onChange={(names) => {
+                touch();
+                setPicked(names);
+              }}
               error={errors.hackatimeProject}
               teamSize={payingFor}
             />
@@ -266,8 +331,8 @@ export function ApplyForm({
                     : "2 hours for you. each partner you add adds 2 hours. you can pay for them, or have them pay for themselves."}
               </p>
               <p className="small muted">
-                {selected
-                  ? `charged against ${selected.name} (${formatHours(selected.totalSeconds)} logged).`
+                {chosen.length
+                  ? `charged against ${listProjectNames(chosen)} (${formatHours(pickedSeconds(listed, chosen))} logged${chosen.length > 1 ? " in total" : ""}).`
                   : "pick a project above to pay with."}
               </p>
             </Panel>

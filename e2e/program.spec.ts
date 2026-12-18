@@ -27,7 +27,7 @@ async function acceptedTeam(browser: Browser, tag: string) {
 
   await founder.reload();
   await connectHackatime(founder, founderSub);
-  await founder.getByRole("radio", { name: /big-project/ }).check();
+  await founder.getByRole("checkbox", { name: /big-project/ }).check();
   await founder.getByLabel("Code URL").fill("https://github.com/orpheus/big-project");
   await founder.getByLabel("Playable URL").fill("https://big-project.example.com");
   await founder.getByLabel("Description").fill("it plays music from your keyboard");

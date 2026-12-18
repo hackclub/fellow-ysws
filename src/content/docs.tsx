@@ -277,7 +277,7 @@ export const docSections: DocSection[] = [
           <li>once you&apos;re accepted, you reship your prototype every week (or more often) from your submissions page.</li>
           <li>a ship is like a shipped project: a github, gitlab or codeberg repo, somewhere we can try it, a screenshot and a description. no video.</li>
           <li>every ship needs at least 10 hours of new <a href="#hackatime" className="doc-link">hackatime</a> time per person on your team: 4 people means 40 hours.</li>
-          <li>everyone adds their own hours from their own hackatime. the founder writes the ship and chooses how many of each person&apos;s hours go in; the rest wait for the next ship.</li>
+          <li>everyone adds their own hours from their own hackatime: from one hackatime project, or from several added together. the founder writes the ship and chooses how many of each person&apos;s hours go in; the rest wait for the next ship.</li>
           <li>hours only count once. time you already counted (when you applied, or in an approved ship) doesn&apos;t count again.</li>
           <li>one ship is reviewed at a time. ships are permanent: once submitted, they can&apos;t be changed or deleted.</li>
         </ul>

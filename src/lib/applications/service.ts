@@ -15,9 +15,8 @@ import {
   teamForSubmit,
   teamFormIsStale,
 } from "@/lib/teams/service";
-import { teamNewcomers } from "@/lib/unified/newcomers";
+import { newcomerCheckOf, teamNewcomers, type NewcomerCheck } from "@/lib/unified/newcomers";
 import {
-  eligibleProjects,
   feeSeconds,
   fetchHackatimeId,
   SECONDS_PER_APPLICANT,
@@ -25,8 +24,11 @@ import {
   HackatimeUnavailableError,
   userHackatimeIdBinding,
 } from "@/lib/hackatime";
+import { formatHours, readPicks } from "@/lib/hackatime-shared";
 import {
+  hackatimeProjectNames,
   validateApplication,
+  withPicks,
   type ApplicationContent,
   type ApplicationInput,
   type ApplicationKind,
@@ -37,6 +39,7 @@ import {
 import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
 import { SCREENSHOT_REQUIRED } from "@/lib/screenshots/upload";
 import { checkYouTubeVideo } from "./youtube";
+import { APPLICATIONS_CLOSED_ERROR, closedFor } from "./deadline";
 
 
 export const contentBinding = (id: string) => ({ table: "applications", column: "content_enc", rowId: id });
@@ -125,8 +128,12 @@ export type ApplicantState = {
   autoAid: boolean;
   /** True when they themselves are stored as new to Hack Club. */
   newcomer: boolean;
+  /** What the newcomer lookup said about them, with the program they shipped to when it's known. */
+  newcomerCheck: NewcomerCheck;
   /** Banned from the program after a fraud rejection. */
   banned: boolean;
+  /** True when the deadline is what stops them: it has passed and they have no "Needs changes" to fix. */
+  closed: boolean;
 };
 
 /** Fraud bans are permanent: no new applications and no joining teams. */
@@ -136,18 +143,23 @@ export async function isBanned(conn: Db | Tx, userId: string): Promise<boolean> 
 }
 
 export async function getApplicantState(user: Applicant): Promise<ApplicantState> {
-  const [live, claim, banned, newcomers] = await Promise.all([
+  const [live, claim, banned, newcomers, newcomerCheck] = await Promise.all([
     liveRow(user.id),
     db().query.aidClaims.findFirst({ where: eq(aidClaims.hcIdHash, hcIdHash(user.hcId)) }),
     isBanned(db(), user.id),
     applicantIds(db(), user.id).then((ids) => teamNewcomers(db(), ids)),
+    newcomerCheckOf(db(), user.id),
   ]);
+  const open = !banned && (!live || canReplace(live.status));
+  const closed = open && closedFor(live?.status);
   return {
     live: live ? toView(live) : null,
-    canSubmit: !banned && (!live || canReplace(live.status)),
+    canSubmit: open && !closed,
+    closed,
     aidAvailable: !banned && aidAllowed(!!claim, live),
     autoAid: !banned && newcomers.length > 0,
     newcomer: newcomers.includes(user.id),
+    newcomerCheck,
     banned,
   };
 }
@@ -177,6 +189,8 @@ export async function submitApplication(
   teamVersion: number | null = null,
   screenshot: File | null = null,
 ): Promise<SubmitResult> {
+  // Past the deadline, say so before any other check. Checked again under the lock below.
+  if (closedFor((await liveRow(user.id))?.status)) return { ok: false, errors: { form: APPLICATIONS_CLOSED_ERROR } };
   // Read before the transaction only to pick what the aid path must contain. It's read again, from
   // the team as locked, before anything is written.
   const expectsAutoAid =
@@ -193,7 +207,8 @@ export async function submitApplication(
   }
   const checked = validateApplication(input, { autoAid: expectsAutoAid });
   if (!checked.ok) return checked;
-  const { kind, content } = checked.value;
+  const { kind } = checked.value;
+  let content = checked.value.content;
 
   let snapshot: number | null = null;
   let hackatimeId: string | null = null;
@@ -204,13 +219,11 @@ export async function submitApplication(
     try {
       const [projects, id] = await Promise.all([fetchProjects(hackatimeToken), fetchHackatimeId(hackatimeToken)]);
       hackatimeId = id;
-      const match = eligibleProjects(projects).find(
-        (p) => p.name === content.hackatimeProject,
-      );
-      if (!match) {
-        return { ok: false, errors: { hackatimeProject: "that project isn't one of your hackatime projects with 2+ hours" } };
-      }
-      snapshot = match.totalSeconds;
+      // One project or several: the time on them is added together and that's what pays the fee.
+      const read = readPicks(projects, hackatimeProjectNames(content as ProjectContent));
+      if (!read.ok) return { ok: false, errors: { hackatimeProject: read.error } };
+      content = withPicks(content as ProjectContent, read.picks);
+      snapshot = read.totalSeconds;
     } catch (e) {
       if (e instanceof HackatimeUnavailableError) return { ok: false, errors: { hackatimeProject: e.message.toLowerCase() } };
       throw e;
@@ -246,13 +259,14 @@ export async function submitApplication(
     if (live && !canReplace(live.status)) {
       return { ok: false, errors: { form: "you've already applied. check your submission for its status" } } as SubmitResult;
     }
+    if (closedFor(live?.status)) return { ok: false, errors: { form: APPLICATIONS_CLOSED_ERROR } } as SubmitResult;
     if (kind === "project") {
       const previous = live?.kind === "project" && !uploaded
         ? decrypt<ProjectContent>(live.contentEnc, contentBinding(live.id)).screenshotKey
         : undefined;
       const key = uploaded ?? previous;
       if (!key) return { ok: false, errors: { screenshot: SCREENSHOT_REQUIRED } };
-      content.screenshotKey = key;
+      (content as ProjectContent).screenshotKey = key;
     }
     // Checked before anything is written: returning from the transaction commits.
     const team = await teamForSubmit(tx, user.id, teamVersion);
@@ -299,14 +313,17 @@ export async function submitApplication(
       }
       fee = SECONDS_PER_APPLICANT;
     } else if (kind === "project") {
-      // The fee is 2 hours per person on the team as locked here, paid from the founder's project alone.
+      // The fee is 2 hours per person on the team as locked here, paid from the founder's own projects.
       fee = feeSeconds(team.members.length);
       if (snapshot !== null && snapshot < fee) {
         const people = team.members.length;
+        const several = hackatimeProjectNames(content as ProjectContent).length > 1;
         return {
           ok: false,
           errors: {
-            hackatimeProject: `that project needs ${fee / 3600}h for a team of ${people}. pick one with more time logged`,
+            hackatimeProject: several
+              ? `those projects add up to ${formatHours(snapshot)}, and a team of ${people} needs ${fee / 3600}h. pick more, or ones with more time logged`
+              : `that project needs ${fee / 3600}h for a team of ${people}. pick one with more time logged`,
           },
         } as SubmitResult;
       }
