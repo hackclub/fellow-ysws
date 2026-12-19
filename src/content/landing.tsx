@@ -5,11 +5,14 @@ import type { LandingPhoto, LandingStep } from "@/components/landing/sections";
 import { DEADLINE_LABEL, DEADLINE_LOWER } from "@/lib/applications/deadline";
 import { ACCEPTANCE_RATE, whatIsHackClub } from "./compare";
 
-/** Shown above the headline while applications are open. */
-export const eyebrow = `Apply by ${DEADLINE_LABEL}. Ten weeks. Funded. ${ACCEPTANCE_RATE} acceptance rate.`;
+/** Shown above the headline. */
+export const eyebrow = `Ten weeks. Funded. ${ACCEPTANCE_RATE} acceptance rate.`;
 
-/** Shown instead once the deadline has passed. */
-export const closedEyebrow = `Applications closed ${DEADLINE_LABEL}. Ten weeks. Funded. ${ACCEPTANCE_RATE} acceptance rate.`;
+/** Shown under the apply button while applications are open. */
+export const applyBy = `Apply by ${DEADLINE_LABEL}.`;
+
+/** Shown there instead once the deadline has passed. */
+export const closedNote = `Applications closed ${DEADLINE_LABEL}.`;
 
 export const description =
   "nine weeks online with a cohort, a mentor and funding. then one week in san francisco, pitching what you built to real investors.";

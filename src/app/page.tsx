@@ -3,7 +3,7 @@ import { Accordion } from "@/components/Accordion";
 import { ClosingActions, CompareTable, Hero, HowItWorks, WhoIsBehind, WhyList } from "@/components/landing/sections";
 import { PhotoStrip } from "@/components/ui";
 import { applicationsClosed } from "@/lib/applications/deadline";
-import { closedEyebrow, description, eyebrow, faq, heroPhoto, howItWorks, stripPhotos, whyFellows } from "@/content/landing";
+import { applyBy, closedNote, description, eyebrow, faq, heroPhoto, howItWorks, stripPhotos, whyFellows } from "@/content/landing";
 import { recordVisit } from "@/lib/funnel";
 import { liteUrl } from "@/lib/lite/config";
 
@@ -29,7 +29,7 @@ export default async function Home() {
   return (
     <main className="container page">
       <Hero
-        eyebrow={closed ? closedEyebrow : eyebrow}
+        eyebrow={eyebrow}
         headline={
           <>
             We back teenage hackers like <em>you</em>.
@@ -37,6 +37,7 @@ export default async function Home() {
         }
         description={description}
         actions={apply}
+        deadline={closed ? closedNote : applyBy}
         source="fellows"
         photo={heroPhoto}
         callout={

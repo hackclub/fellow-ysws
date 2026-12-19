@@ -46,6 +46,7 @@ export function Hero({
   headline,
   description,
   actions,
+  deadline,
   source,
   photo,
   callout,
@@ -55,6 +56,8 @@ export function Hero({
   description: string;
   /** The primary button. "Join the Slack" and the pill are added after it. */
   actions: ReactNode;
+  /** A line under the buttons, above the pill: when applications close. Left out when there is no deadline. */
+  deadline?: string;
   /** Names this site in the Slack links, for Hack Club's own counting. */
   source: string;
   photo: LandingPhoto;
@@ -73,6 +76,11 @@ export function Hero({
             Join the Slack
           </a>
         </div>
+        {deadline && (
+          <p className="landing-eyebrow" data-testid="hero-deadline">
+            {deadline}
+          </p>
+        )}
         <SlackPill source={source} />
       </div>
       <div className="landing-hero-side">
