@@ -24,8 +24,9 @@ export const isSegment = (v: unknown): v is Segment => typeof v === "string" && 
 
 export type SegmentFilter = { segment: Segment; from?: Date | null; to?: Date | null };
 
+// Fund only. Without the program, someone who only signed in to Fellows Lite would be DMed about the Fund.
 const hasStep = (step: string) =>
-  sql`EXISTS (SELECT 1 FROM funnel_events fe WHERE fe.user_id = u.id AND fe.step = ${step})`;
+  sql`EXISTS (SELECT 1 FROM funnel_events fe WHERE fe.user_id = u.id AND fe.step = ${step} AND fe.program = 'fund')`;
 const noApplication = sql`NOT EXISTS (SELECT 1 FROM applications a WHERE a.user_id = u.id)
   AND NOT EXISTS (SELECT 1 FROM application_members am WHERE am.user_id = u.id)`;
 
@@ -52,7 +53,7 @@ export async function segmentUserIds(conn: Conn, f: SegmentFilter): Promise<stri
     SELECT u.id
     FROM users u
     LEFT JOIN LATERAL (
-      SELECT min(created_at) AS created_at FROM funnel_events WHERE user_id = u.id AND step = 'signed_in'
+      SELECT min(created_at) AS created_at FROM funnel_events WHERE user_id = u.id AND step = 'signed_in' AND program = 'fund'
     ) si ON true
     WHERE NOT EXISTS (SELECT 1 FROM program_bans pb WHERE pb.user_id = u.id)
       AND ${CONDITION[f.segment]}

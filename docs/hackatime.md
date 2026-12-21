@@ -9,8 +9,10 @@ Source: github.com/hackclub/hackatime (Doorkeeper), checked 2026-11-11.
   (`client_id`, `redirect_uri`, `response_type=code`, `scope=profile read`, `state`, PKCE S256 supported)
 - Token: `POST https://hackatime.hackclub.com/oauth/token`
 - Revoke: `POST https://hackatime.hackclub.com/oauth/revoke` (standard Doorkeeper)
-- Tokens are long-lived (16 years) and reused across grants. We keep ours only in a
-  30-minute encrypted cookie and revoke nothing (revoking would also kill other apps' reuse).
+- Tokens are long-lived (16 years) and reused across grants. Pages keep ours in a
+  30-minute encrypted cookie. While `HACKATIME_SYNC=on` it is also stored encrypted in
+  `hackatime_grants` for the background read (docs/metrics.md). Disconnecting deletes our copy. We
+  revoke nothing at Hackatime (revoking would also kill other apps' reuse).
 
 ## Endpoints (Bearer token)
 | Endpoint | Scope | Shape |

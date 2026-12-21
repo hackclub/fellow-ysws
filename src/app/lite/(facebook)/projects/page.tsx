@@ -2,6 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { FbBox } from "@/components/lite/facebook/FacebookFrame";
 import { Feed } from "@/components/lite/facebook/Feed";
+import { recordVisit } from "@/lib/funnel";
 import { requireLite } from "@/lib/lite/config";
 import { feedDate, feedItem, FEED_PAGE_SIZE, likesLabel, releasesLabel } from "@/lib/lite/feed";
 import { parseCursor, publicProjectsPage, searchPublicProjects, SEARCH_RESULTS_MAX, type SearchResult } from "@/lib/lite/public";
@@ -22,6 +23,7 @@ export default async function LiteProjects({ searchParams }: Props) {
   // The feed changes as ships are approved, so it is read on every request. Without this the build
   // tries to draw the page ahead of time and waits on a database it can't reach.
   await connection();
+  await recordVisit("lite");
   const q = await searchParams;
   const viewer = await liteViewer();
   const found = await searchPublicProjects(one(q.q), viewer.id);

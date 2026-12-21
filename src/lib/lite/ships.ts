@@ -1,15 +1,16 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, or, sum } from "drizzle-orm";
 import { db, type Db } from "@/db";
-import { liteDays, liteLapseEntries, liteLapseTime, liteShips } from "@/db/schema";
-import { validateShip, type ShipContent, type ShipInput, type ShipStatus } from "@/lib/applications/shared";
+import { liteDays, liteLapseEntries, liteLapseTime, liteShips, shipSubmissions } from "@/db/schema";
+import { screenshotConfirmError, validateShip, type ShipContent, type ShipInput, type ShipStatus } from "@/lib/applications/shared";
 import { loadUser } from "@/lib/auth/session";
 import { decrypt, encrypt } from "@/lib/crypto";
 import type { Tx } from "@/lib/locks";
 import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
 import { screenshotUrl } from "@/lib/screenshots/store";
 import { SCREENSHOT_REQUIRED } from "@/lib/screenshots/upload";
+import { repoTakenError } from "@/lib/unified/lookup";
 import { lockParticipant, shipBinding } from "./keys";
 import { syncHackatime } from "./log";
 import { getParticipant } from "./participants";
@@ -20,7 +21,7 @@ import { addDays, dayOf, type Day } from "./time";
 type Conn = Db | Tx;
 type ShipRow = typeof liteShips.$inferSelect;
 
-export type LiteShipErrors = Partial<Record<"codeUrl" | "playableUrl" | "description" | "screenshot" | "form", string>>;
+export type LiteShipErrors = Partial<Record<"codeUrl" | "playableUrl" | "description" | "screenshot" | "ackScreenshot" | "form", string>>;
 export type SaveShipResult = { ok: true; status: ShipStatus; number: number | null } | { ok: false; errors: LiteShipErrors };
 
 export const NOTHING_TO_PAY = "there are no complete days to pay yet. today's work goes into your next ship";
@@ -61,6 +62,16 @@ export async function saveLiteShip(
   if (!valid.ok) {
     const { codeUrl, playableUrl, description, form } = valid.errors;
     return { ok: false, errors: { codeUrl, playableUrl, description, form } };
+  }
+  if (opts.submit) {
+    const unconfirmed = screenshotConfirmError(input.ackScreenshot);
+    if (unconfirmed) return { ok: false, errors: { ackScreenshot: unconfirmed } };
+    // A repository that's already in the unified database can't be shipped, unless an earlier ship
+    // of this project with it was approved (that record is its own). Drafts aren't asked about, and
+    // if the unified database can't answer, the submit goes on.
+    const approved = await db().select().from(liteShips).where(and(eq(liteShips.projectId, project.id), eq(liteShips.status, "approved")));
+    const taken = await repoTakenError(valid.value.codeUrl, approved.map((r) => contentOf(r).codeUrl));
+    if (taken) return { ok: false, errors: { codeUrl: taken } };
   }
   const prepared = await prepareScreenshot(screenshot);
   if (!prepared.ok) return { ok: false, errors: { screenshot: prepared.error } };
@@ -129,6 +140,12 @@ export async function saveLiteShip(
       };
       if (open) await tx.update(liteShips).set(submitted).where(eq(liteShips.id, id));
       else await tx.insert(liteShips).values({ id, projectId: project.id, ...submitted });
+      // What Hackatime logged on the covered days, for metrics. Lapse time is already in it.
+      const [logged] = await tx
+        .select({ seconds: sum(liteDays.hackatimeSeconds) })
+        .from(liteDays)
+        .where(and(eq(liteDays.projectId, project.id), isNull(liteDays.shipId), lt(liteDays.day, state.today)));
+      await tx.insert(shipSubmissions).values({ liteShipId: id, seconds: Number(logged?.seconds ?? 0), submittedAt: now });
       // Lock the covered days and their entries: nothing changes them while the ship is under review.
       await tx
         .update(liteDays)

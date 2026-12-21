@@ -34,7 +34,23 @@ function liteProxy(req: NextRequest) {
   url.pathname = `/lite${pathname === "/" ? "" : pathname}`;
   const headers = new Headers(req.headers);
   headers.set(PROGRAM_HEADER, "lite");
-  return NextResponse.rewrite(url, { request: { headers } });
+  // Sign-in and Ari's webhook aren't pages: nothing there counts a visit, so they get no id.
+  if (under(pathname, "/auth") || under(pathname, "/api") || req.cookies.get(ANON_COOKIE)?.value) return NextResponse.rewrite(url, { request: { headers } });
+  const id = crypto.randomUUID();
+  headers.set(ANON_HEADER, id);
+  return withAnonId(NextResponse.rewrite(url, { request: { headers } }), req, id);
+}
+
+/** Keeps the anonymous id in a cookie of this host only: Fund and Lite each have their own. */
+function withAnonId(res: NextResponse, req: NextRequest, id: string) {
+  res.cookies.set(ANON_COOKIE, id, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: req.nextUrl.protocol === "https:",
+    path: "/",
+    maxAge: 365 * 86_400,
+  });
+  return res;
 }
 
 /** Gives every browser a first-party anonymous id for funnel counting. No IP or UA is stored. */
@@ -66,15 +82,7 @@ export function proxy(req: NextRequest) {
   // Expose the new id to this same request; the cookie is only readable from the next one.
   const headers = new Headers(req.headers);
   headers.set(ANON_HEADER, id);
-  const res = NextResponse.next({ request: { headers } });
-  res.cookies.set(ANON_COOKIE, id, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: req.nextUrl.protocol === "https:",
-    path: "/",
-    maxAge: 365 * 86_400,
-  });
-  return res;
+  return withAnonId(NextResponse.next({ request: { headers } }), req, id);
 }
 
 export const config = {

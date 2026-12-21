@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, isNull, max, or } from "drizzle-orm";
 import { db, type Db } from "@/db";
-import { applicationMembers, applications, programExits, shipContributions, ships, users } from "@/db/schema";
+import { applicationMembers, applications, programExits, shipContributions, ships, shipSubmissions, users } from "@/db/schema";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { piiBinding, type UserPii } from "@/lib/auth/session";
 import { contentBinding, hackatimeIdBinding } from "@/lib/applications/service";
@@ -22,7 +22,9 @@ import { lockUser, type Tx } from "@/lib/locks";
 import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
 import { SCREENSHOT_REQUIRED } from "@/lib/screenshots/upload";
 import { memberContentBinding, memberHackatimeBinding } from "@/lib/teams/service";
-import { hackatimePicks } from "@/lib/applications/shared";
+import { hackatimePicks, screenshotConfirmError } from "@/lib/applications/shared";
+import { repoTakenError } from "@/lib/unified/lookup";
+import { linkedMore } from "@/lib/metrics/grants";
 import { availableSeconds, claimedBefore, minimumSeconds, shareOut, totalsOf, type Claim, type ProjectHours } from "./hours";
 
 // An accepted team's ships (openspec/changes/weekly-ships). The founder writes each ship; every
@@ -349,6 +351,29 @@ const refused = (r: Refusal): { ok: false; errors: ShipErrors } => ({
   errors: r === "screenshot_required" ? { screenshot: SCREENSHOT_REQUIRED } : { form: SHIP_REFUSED[r] },
 });
 
+/**
+ * The repositories this team already had approved here: the project on its accepted application,
+ * each partner's own project, and its approved ships. Their records are in the unified database, so
+ * shipping one of them again is never looked up there.
+ */
+async function approvedRepos(conn: Conn, app: AppRow): Promise<string[]> {
+  const [partners, shipped] = await Promise.all([
+    conn
+      .select({ userId: applicationMembers.userId, contentEnc: applicationMembers.contentEnc })
+      .from(applicationMembers)
+      .where(and(eq(applicationMembers.applicationId, app.id), isNotNull(applicationMembers.contentEnc))),
+    conn
+      .select({ id: ships.id, contentEnc: ships.contentEnc })
+      .from(ships)
+      .where(and(eq(ships.applicationId, app.id), eq(ships.status, "approved"))),
+  ]);
+  return [
+    ...(app.kind === "project" ? [decrypt<ProjectContent>(app.contentEnc, contentBinding(app.id)).codeUrl] : []),
+    ...partners.map((m) => decrypt<PartnerProjectContent>(m.contentEnc!, memberContentBinding(app.id, m.userId)).codeUrl),
+    ...shipped.map((s) => decrypt<ShipContent>(s.contentEnc, shipContentBinding(s.id)).codeUrl),
+  ].filter(Boolean);
+}
+
 /** The team and whether this user may write to it. */
 async function writableTeam(conn: Conn, userId: string, founderOnly: boolean): Promise<Team | Refusal> {
   const app = await acceptedApplicationOf(conn, userId);
@@ -450,6 +475,7 @@ export async function addMyHours(user: { id: string }, picked: string | string[]
     } else {
       await tx.insert(shipContributions).values({ shipId: ship.id, userId: user.id, ...values });
     }
+    await linkedMore(user.id, tx);
     return { ok: true, availableSeconds: available } as AddHoursResult;
   });
 }
@@ -473,6 +499,14 @@ export async function saveShip(
   const checked = validateShip(input);
   if (!checked.ok) return checked;
   const content = checked.value;
+  if (opts.submit) {
+    const unconfirmed = screenshotConfirmError(input.ackScreenshot);
+    if (unconfirmed) return { ok: false, errors: { ackScreenshot: unconfirmed } };
+    // A repository that's already in the unified database can't be shipped, unless it's this team's
+    // own. Drafts aren't asked about. If the unified database can't answer, the submit goes on.
+    const taken = await repoTakenError(content.codeUrl, await approvedRepos(db(), pre.app));
+    if (taken) return { ok: false, errors: { codeUrl: taken } };
+  }
 
   // The founder's own hours are re-read on submit, so their part is current.
   let founderRead: { logged: Map<string, number>; hackatimeId: string } | null = null;
@@ -578,6 +612,9 @@ export async function saveShip(
             : {}),
         })
         .where(eq(ships.id, ship.id));
+      if (opts.submit) {
+        await tx.insert(shipSubmissions).values({ fundShipId: ship.id, seconds: total, submittedAt: now });
+      }
       return { ok: true, status, number };
     }),
   );

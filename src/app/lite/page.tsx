@@ -7,6 +7,7 @@ import { ACCEPTANCE_RATE } from "@/content/compare";
 import { description, eyebrow, heroPhoto, howItWorks, liteFaq, stripPhotos, whyLite } from "@/content/lite-landing";
 import { getCurrentUser } from "@/lib/auth/session";
 import { env } from "@/lib/env";
+import { recordVisit } from "@/lib/funnel";
 import { requireLite } from "@/lib/lite/config";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -14,6 +15,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 // Same sections, in the same order, as the Fellows Fund home page (src/app/page.tsx).
 export default async function LiteHome({ searchParams }: Props) {
   requireLite();
+  await recordVisit("lite");
   const [q, user] = await Promise.all([searchParams, getCurrentUser()]);
   const fund = env().APP_URL.replace(/\/$/, "");
   const fundLink = (text: string, path = "") => (
@@ -53,7 +55,7 @@ export default async function LiteHome({ searchParams }: Props) {
         callout={{
           eyebrow: "Where it leads",
           body: <>FELLOWS LITE™ leads to {fundLink("FELLOWS FUND™")}: funding, a mentor, and a trip to pitch real investors in san francisco.</>,
-          note: `the fund accepts ${ACCEPTANCE_RATE} of applicants.`,
+       
         }}
       />
 

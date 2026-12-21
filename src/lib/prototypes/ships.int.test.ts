@@ -3,7 +3,7 @@ import { screenshotFixture, withScreenshot } from "../../../test/screenshot-fixt
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db } from "@/db";
-import { programExits, shipContributions, ships } from "@/db/schema";
+import { programExits, shipContributions, ships, shipSubmissions } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
 import type { ShipInput } from "@/lib/applications/shared";
 import { jar } from "../../../test/cookie-jar";
@@ -47,6 +47,7 @@ const content = (over: ShipInput = {}): ShipInput => ({
   codeUrl: "https://github.com/orpheus/synth",
   playableUrl: "https://synth.example.com",
   description: "PLAINTEXT-SHIP",
+  ackScreenshot: true,
   ...over,
 });
 
@@ -116,7 +117,7 @@ describe("who can ship", () => {
     hours.set("hackatimeProject", "synth-p");
     await expect(addMyHoursAction(null, hours)).rejects.toThrow(/NEXT_REDIRECT/);
     const form = new FormData();
-    for (const [k, v] of Object.entries(content())) form.set(k, v!);
+    for (const [k, v] of Object.entries(content())) form.set(k, v === true ? "on" : String(v));
     form.set("screenshot", screenshotFixture());
     form.set("intent", "submit");
     expect(await saveShipAction(null, form)).toEqual({ errors: { form: svc.SHIP_REFUSED.not_founder } });
@@ -284,6 +285,25 @@ describe("saving and submitting", () => {
       hackatimeToken: t.founderToken,
     });
     expect(second).toEqual({ ok: true, status: "submitted", number: 2 });
+  });
+
+  it("keeps every submission with its hours, and none for a draft or a refused submit", async () => {
+    const t = await readyTeam();
+    const submissions = () => db().select().from(shipSubmissions).orderBy(shipSubmissions.submittedAt);
+    await svc.saveShip(t.founder, content(), screenshotFixture(), split(t, 10, 9), { submit: true, hackatimeToken: t.founderToken });
+    await svc.saveShip(t.founder, content(), screenshotFixture(), split(t, 10, 10), { submit: false });
+    expect(await submissions()).toHaveLength(0);
+    await svc.saveShip(t.founder, content(), null, split(t, 10, 10), { submit: true, hackatimeToken: t.founderToken });
+    const [ship] = await shipRows(t.applicationId);
+    const [first] = await submissions();
+    expect(first).toMatchObject({ fundShipId: ship.id, liteShipId: null, seconds: 20 * H, submittedAt: ship.submittedAt, estimated: false });
+    await signInAsAdmin();
+    await decideShip(ship.id, "needs_changes", "fix the link", "");
+    jar.clear();
+    await svc.saveShip(t.founder, content(), null, split(t, 12, 11), { submit: true, hackatimeToken: t.founderToken });
+    const rows = await submissions();
+    expect(rows.map((r) => [r.fundShipId, r.seconds])).toEqual([[ship.id, 20 * H], [ship.id, 23 * H]]);
+    expect(rows[0]).toEqual(first);
   });
 
   it("refuses more than a member has available, naming them", async () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { HackatimeNotice } from "@/components/HackatimeNotice";
 import {
   feeSeconds,
   formatHours,
@@ -66,6 +67,7 @@ export function ProjectPicker({
             Connect Hackatime
           </a>
         </div>
+        <HackatimeNotice />
       </div>
     );
   }
@@ -76,9 +78,12 @@ export function ProjectPicker({
         <p className="notice">{state.message.toLowerCase()}.</p>
         <p>
           {state.reconnect ? (
-            <a className="text-link" href={connectHref}>
-              Reconnect Hackatime
-            </a>
+            <>
+              <a className="text-link" href={connectHref}>
+                Reconnect Hackatime
+              </a>
+              <HackatimeNotice />
+            </>
           ) : (
             <a className="text-link" href={returnTo}>
               Try again

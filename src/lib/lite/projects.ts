@@ -7,6 +7,7 @@ import { decrypt, encrypt } from "@/lib/crypto";
 import { fetchHackatimeId, fetchProjects, HackatimeUnavailableError } from "@/lib/hackatime";
 import { MAX_PICKED_PROJECTS, pickedNames } from "@/lib/hackatime-shared";
 import type { Tx } from "@/lib/locks";
+import { linkedMore } from "@/lib/metrics/grants";
 import { claimedBefore, type Claim } from "@/lib/prototypes/hours";
 import { claimsOf } from "@/lib/prototypes/service";
 import { liteKey, lockParticipant, projectBinding } from "./keys";
@@ -199,6 +200,7 @@ export async function createProject(user: { id: string }, input: ProjectInput, h
       hackatimeIdEnc: encrypt(hackatimeId, projectBinding("hackatime_id_enc", id)),
       hackatimeKey: linkKey(hackatimeId, chosen[0]),
     });
+    await linkedMore(user.id, tx);
     // A new project is what they came to work on: the garage shows it.
     await tx.update(liteParticipants).set({ activeProjectId: id }).where(eq(liteParticipants.userId, user.id));
     return { ok: true, id };
@@ -247,6 +249,7 @@ export async function addHackatimeLinks(user: { id: string }, projectId: string,
       .update(liteProjects)
       .set({ hackatimeProjectEnc: encryptLinks(current.id, [...links, ...chosen.map((name) => ({ name, since: now.toISOString() }))]) })
       .where(and(eq(liteProjects.id, current.id), eq(liteProjects.userId, user.id)));
+    await linkedMore(user.id, tx);
     return { ok: true, added: chosen };
   });
 }

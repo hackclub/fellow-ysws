@@ -119,6 +119,7 @@ const content = (over: ShipInput = {}): ShipInput => ({
   codeUrl: "https://github.com/orpheus/synth",
   playableUrl: "https://synth.example.com",
   description: "PLAINTEXT-LITE-SHIP",
+  ackScreenshot: true,
   ...over,
 });
 

@@ -31,7 +31,7 @@ describe("visit recording", () => {
     await recordVisit();
     const rows = await db().select().from(funnelEvents);
     expect(rows).toHaveLength(1);
-    expect(Object.keys(rows[0]).sort()).toEqual(["anonId", "createdAt", "dedupeKey", "id", "meta", "step", "userId"]);
+    expect(Object.keys(rows[0]).sort()).toEqual(["anonId", "createdAt", "dedupeKey", "id", "meta", "program", "step", "userId"]);
     expect(JSON.stringify(rows[0])).not.toContain("Mozilla");
   });
 

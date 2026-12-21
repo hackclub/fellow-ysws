@@ -196,7 +196,7 @@ Spending never touches the earnings ledger: a balance is the paid coins minus th
 - PII (name, email, Hack Club id, Slack id), every application field, reviewer notes, and program CRM text (admin notes, milestones, request messages, exit reasons) are encrypted with AES-256-GCM before they reach Postgres. Each ciphertext is bound to its table, column and row, so copying it to another row makes decryption fail. Timestamps, statuses, application type and hour counts stay in plaintext.
 - Users are looked up by `HMAC(LOOKUP_KEY, hackclub_id)`. That hash also enforces "one aid request per person", even after an application is deleted.
 - Team invite links are looked up by `HMAC(LOOKUP_KEY, token)`. The token itself is stored only encrypted, so the founder can see the link again.
-- Hackatime tokens are never stored in the database. They live only in a 30-minute encrypted cookie.
+- Pages use a person's Hackatime access from a 30-minute encrypted cookie. While `HACKATIME_SYNC=on`, that access is also stored in the database, encrypted and bound to its row like PII, so their linked projects can be read in the background (docs/metrics.md). People are told beside every connect button and can disconnect, which deletes it. A fraud ban or a refusal from Hackatime deletes it too. With the setting off (the default) nothing is stored.
 - The funnel uses a first-party anonymous cookie. No IP addresses or user agents are stored, and nothing goes to third-party analytics.
 
 ### Keys: back them up, and how to rotate

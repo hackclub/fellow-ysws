@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { Instrument_Serif, Pinyon_Script } from "next/font/google";
 import { headers } from "next/headers";
 import { BackgroundOrbs } from "@/components/BackgroundOrbs";
+import { HackatimeAccessProvider } from "@/components/HackatimeNotice";
 import { LiteShell } from "@/components/lite/LiteShell";
 import { SiteShell } from "@/components/SiteShell";
 import { getCurrentUser } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { liteUrl } from "@/lib/lite/config";
+import { hackatimeSyncOn } from "@/lib/metrics/grants";
 import "./globals.css";
 
 const serif = Instrument_Serif({
@@ -35,15 +37,17 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${serif.variable} ${script.variable}`}>
       <body>
         <BackgroundOrbs />
-        {lite ? (
-          <LiteShell signedIn={!!user} isAdmin={!!user?.isAdmin} fundUrl={env().APP_URL.replace(/\/$/, "")}>
-            {children}
-          </LiteShell>
-        ) : (
-          <SiteShell signedIn={!!user} isAdmin={!!user?.isAdmin} liteUrl={liteUrl()}>
-            {children}
-          </SiteShell>
-        )}
+        <HackatimeAccessProvider keeps={hackatimeSyncOn()}>
+          {lite ? (
+            <LiteShell signedIn={!!user} isAdmin={!!user?.isAdmin} fundUrl={env().APP_URL.replace(/\/$/, "")}>
+              {children}
+            </LiteShell>
+          ) : (
+            <SiteShell signedIn={!!user} isAdmin={!!user?.isAdmin} liteUrl={liteUrl()}>
+              {children}
+            </SiteShell>
+          )}
+        </HackatimeAccessProvider>
       </body>
     </html>
   );

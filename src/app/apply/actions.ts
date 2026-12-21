@@ -31,6 +31,7 @@ function inputFrom(form: FormData): ApplicationInput {
     ackNewToHackClub: b("ackNewToHackClub"),
     ackOnceOnly: b("ackOnceOnly"),
     ackVideoContents: b("ackVideoContents"),
+    ackScreenshot: b("ackScreenshot"),
   };
 }
 

@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const tick = vi.fn(async () => ({ ran: true, polled: 0, stopped: 0, processed: 0 }));
 vi.mock("@/lib/outreach/worker", () => ({ tick }));
 
-const g = globalThis as unknown as { __outreachTimer?: ReturnType<typeof setInterval> };
+const hoursTick = vi.fn(async () => ({ ran: true, read: 0, failed: 0 }));
+vi.mock("@/lib/metrics/hours-worker", () => ({ tick: hoursTick }));
+
+const g = globalThis as unknown as { __outreachTimer?: ReturnType<typeof setInterval>; __hoursTimer?: ReturnType<typeof setInterval> };
 
 async function freshRegister(worker: "on" | "off", runtime = "nodejs") {
   vi.resetModules();
@@ -49,6 +52,24 @@ describe("instrumentation register", () => {
     expect(tick).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(tick).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads coding hours every minute only while HACKATIME_SYNC is on", async () => {
+    await (await freshRegister("off"))();
+    expect(hoursTick).not.toHaveBeenCalled();
+    process.env.HACKATIME_SYNC = "on";
+    try {
+      const register = await freshRegister("off");
+      await register();
+      await register();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(hoursTick).toHaveBeenCalledTimes(2);
+      expect(tick).not.toHaveBeenCalled();
+    } finally {
+      clearInterval(g.__hoursTimer);
+      g.__hoursTimer = undefined;
+      delete process.env.HACKATIME_SYNC;
+    }
   });
 
   it("survives a failing tick", async () => {

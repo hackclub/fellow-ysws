@@ -87,7 +87,8 @@ aid without writing a reason. Code: `src/lib/unified/lookup.ts` (the request) an
 | `UNIFIED_APP_NAME` | The unified base id (`app…`) |
 | `UNIFIED_TABLE_NAME` | The table id (`tbl…`) or name |
 | `UNIFIED_EMAIL_FIELD` | The field holding each record's email. Defaults to `Email` |
-| `UNIFIED_PROGRAM_FIELD` | Optional. The field naming the program a record was shipped to. It must hold text (a single select, or a lookup of the program's name), not a linked-record field: those return record ids, which are ignored |
+| `UNIFIED_CODE_URL_FIELD` | The field holding each record's code URL, used by the repository check below. Defaults to `Code URL` |
+| `UNIFIED_PROGRAM_FIELD` | Optional. The field naming the program a record was shipped to. It must hold text (a single select, or a lookup or rollup of the program's name), not a linked-record field: those return record ids, which are ignored. In the unified base's `Approved Projects` table that field is `YSWS–Name` (with an en dash); `YSWS` is the linked-record field and gives nothing |
 
 The lookup is off unless the token, base and table are all set. With it off, aid works as it did
 before: self-reported, one request per person.
@@ -119,3 +120,34 @@ everyone would look new. Check it once, with the variables set:
 
 If the first one comes back `true`, the table or field is wrong: fix it, then clear that user's
 `newcomer` and `newcomer_checked_at` so they're looked up again.
+
+## Unified database lookup (a repository that's already shipped)
+
+The same base, table and read-only token answer a second question: does this repository already have
+a record? If it does, the project can't be submitted here, and the error on the code URL field names
+the program it was shipped to (when `UNIFIED_PROGRAM_FIELD` is set; otherwise it says "another hack
+club program"). Code: `lookupRepo` and `repoTakenError` in `src/lib/unified/lookup.ts`. The rules are
+in `openspec/changes/submit-checks/`.
+
+When it runs: when a project application is submitted, when a partner saves their own project, and
+when a ship or a Lite ship is submitted. Saving a ship as a draft doesn't run it, and an aid
+application has no code URL to check.
+
+What is sent: one `GET` with a `filterByFormula` of `FIND('<host>/<owner>/<repo>', LOWER({Code URL})) > 0`
+(the submitted repository, lowercased, without `https://`), `pageSize=100`, and only the code URL
+field (plus the program field, when set) requested. Nothing about the person is sent and nothing is
+written. The records that come back are only candidates: each one's code URL is normalized the same
+way the form's is, and only an exact match counts, whatever the letter case, `.git`, trailing slash,
+`www.` or sub-page. So `you/app` is not refused because `you/app-2` was shipped.
+
+What is exempt: a repository the same team already had approved here is never looked up, because its
+own records are in the unified database. For a team's ship that's the project on its accepted
+application, a partner's own project, and its earlier approved ships. For a Lite ship it's an earlier
+approved ship of the same project.
+
+When it can't answer: a missing setting, a timeout after 4 seconds, a rate limit, a rejected token or
+an unexpected response all let the submit through, exactly as if no record had been found. Nothing is
+stored about it and it isn't tried again later.
+
+Renamed repositories, forks, and the same code pushed to a new repository aren't caught. The
+`Eliminated Projects` table isn't read.

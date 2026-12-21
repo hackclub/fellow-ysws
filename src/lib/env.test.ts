@@ -37,6 +37,15 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ ...valid, SLACK_USER_TOKEN: "xoxb-1-abc" })).toThrow(/SLACK_USER_TOKEN: must be a Slack user token/);
   });
 
+  it("keeps no Hackatime access unless HACKATIME_SYNC=on", () => {
+    const unset: Record<string, string | undefined> = { ...valid };
+    delete unset.HACKATIME_SYNC;
+    expect(parseEnv(unset).HACKATIME_SYNC).toBe("off");
+    expect(parseEnv({ ...valid, HACKATIME_SYNC: "" }).HACKATIME_SYNC).toBe("off");
+    expect(parseEnv({ ...valid, HACKATIME_SYNC: "on" }).HACKATIME_SYNC).toBe("on");
+    expect(() => parseEnv({ ...valid, HACKATIME_SYNC: "yes" })).toThrow(/HACKATIME_SYNC/);
+  });
+
   it("keeps the outreach sender off unless SLACK_WORKER=on", () => {
     const unset = { ...valid };
     delete unset.SLACK_WORKER;
@@ -79,6 +88,13 @@ describe("parseEnv", () => {
     expect(blank.UNIFIED_TABLE_NAME).toBeUndefined();
     expect(blank.UNIFIED_EMAIL_FIELD).toBe("Email");
     expect(parseEnv({ ...valid, UNIFIED_EMAIL_FIELD: "Work Email" }).UNIFIED_EMAIL_FIELD).toBe("Work Email");
+  });
+
+  it("reads code URLs from the Code URL field unless another is named", () => {
+    expect(parseEnv(valid).UNIFIED_CODE_URL_FIELD).toBe("Code URL");
+    expect(parseEnv({ ...valid, UNIFIED_CODE_URL_FIELD: "" }).UNIFIED_CODE_URL_FIELD).toBe("Code URL");
+    expect(parseEnv({ ...valid, UNIFIED_CODE_URL_FIELD: "Repo" }).UNIFIED_CODE_URL_FIELD).toBe("Repo");
+    expect(() => parseEnv({ ...valid, UNIFIED_CODE_URL_FIELD: "Code URL} , {Other" })).toThrow(/UNIFIED_CODE_URL_FIELD/);
   });
 
   it("refuses a unified email field that could break out of the formula", () => {

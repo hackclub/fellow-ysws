@@ -6,6 +6,7 @@ import { ScreenshotField, screenshotSelectionError } from "@/components/apply/Sc
 import { Button, Field, TextArea } from "@/components/ui";
 import type { ShipContent } from "@/lib/applications/shared";
 import { formatHours } from "@/lib/hackatime-shared";
+import { SCREENSHOT_CONFIRM_MISSING } from "@/lib/screenshots/upload";
 
 type Values = Omit<ShipContent, "screenshotKey">;
 
@@ -54,6 +55,8 @@ export function ShipForm({
   const [intent, setIntent] = useState<"save" | "submit">("save");
   const screenshotError = screenshotSelectionError(screenshot);
   const hasScreenshot = !!content.screenshotKey;
+  // Needed to submit, not to save a draft. Ticked again for every ship, even when the screenshot is kept.
+  const [confirmed, setConfirmed] = useState(false);
   const errors = state?.errors ?? {};
   const missing = MISSING.filter(([k]) => v[k].trim() === "").map(([, label]) => label);
   if (!hasScreenshot && !screenshot) missing.push("a screenshot of your prototype");
@@ -105,7 +108,15 @@ export function ShipForm({
           hint="a live site, a demo, a download page — anything we can actually use."
           {...text("playableUrl")}
         />
-        <ScreenshotField currentUrl={screenshotUrl} keeping={hasScreenshot} onChange={setScreenshot} error={screenshotError ?? errors.screenshot} />
+        <ScreenshotField
+          currentUrl={screenshotUrl}
+          keeping={hasScreenshot}
+          onChange={setScreenshot}
+          error={screenshotError ?? errors.screenshot}
+          confirmed={confirmed}
+          onConfirm={setConfirmed}
+          confirmError={errors.ackScreenshot}
+        />
         <TextArea label="Description" placeholder="what it is, what changed since your last ship" {...text("description")} />
 
         <fieldset className="stack-sm" style={{ border: 0, padding: 0, margin: 0 }} data-testid="ship-split">
@@ -169,7 +180,7 @@ export function ShipForm({
           </p>
         )}
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <Button type="submit" name="intent" value="submit" disabled={cantSave || short || inReview}>
+          <Button type="submit" name="intent" value="submit" disabled={cantSave || short || inReview || !confirmed}>
             {pending && intent === "submit" ? "Submitting…" : `Submit ship #${number}`}
           </Button>
           <Button type="submit" name="intent" value="save" variant="quiet" disabled={cantSave}>
@@ -179,6 +190,11 @@ export function ShipForm({
         {missing.length > 0 && (
           <p className="small muted" data-testid="ship-still-missing">
             still missing: {missing.join(", ")}.
+          </p>
+        )}
+        {missing.length === 0 && !confirmed && (
+          <p className="small muted" data-testid="ship-needs-confirm">
+            to submit, you still need {SCREENSHOT_CONFIRM_MISSING}. a draft saves without it.
           </p>
         )}
         <p className="small muted">once you submit, a ship is permanent: it can&apos;t be changed or deleted.</p>

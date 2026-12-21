@@ -1,5 +1,8 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { disconnectHackatimeAction } from "@/app/lite/actions";
+import { DisconnectHackatime } from "@/components/DisconnectHackatime";
+import { HackatimeNotice } from "@/components/HackatimeNotice";
 import { Checklist } from "@/components/lite/Checklist";
 import { CityDashboard } from "@/components/lite/city/CityDashboard";
 import { Coin } from "@/components/lite/Coin";
@@ -13,6 +16,7 @@ import { requireLiteParticipant } from "@/lib/lite/guards";
 import { syncHackatime } from "@/lib/lite/log";
 import { loadOnboardingFacts } from "@/lib/lite/onboarding";
 import { loadState } from "@/lib/lite/state";
+import { hasGrant } from "@/lib/metrics/grants";
 
 export const metadata = { title: "Dashboard — Hack Club Fellows Lite" };
 
@@ -27,6 +31,7 @@ export default async function DashboardPage() {
   const { user, participant } = await requireLiteParticipant("/dashboard");
   const token = await readHackatimeToken(user.id);
   const sync = await syncHackatime(user, token);
+  const connected = await hasGrant(user.id);
   const state = await loadState(db(), participant);
   // Once the list is hidden its two extra queries aren't run.
   const list = participant.checklistDismissedAt ? null : checklist(await loadOnboardingFacts(user.id, state, token !== null));
@@ -45,6 +50,7 @@ export default async function DashboardPage() {
               <a href="/auth/hackatime/start?next=/dashboard" className="text-link">
                 Connect Hackatime
               </a>
+              <HackatimeNotice />
             </p>
           )}
           <section className="dash-hud" aria-label="Your balance" data-testid="lite-stats">
@@ -67,6 +73,7 @@ export default async function DashboardPage() {
                 Review
               </Link>
             )}
+            {connected && <DisconnectHackatime action={disconnectHackatimeAction} className="dash-signout" />}
             <form action="/auth/signout" method="post" className="dash-signout">
               <button className="text-link" type="submit">
                 Sign out

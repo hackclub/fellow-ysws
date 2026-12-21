@@ -7,6 +7,7 @@ import { ProjectPicker, type ProjectsState } from "@/components/apply/ProjectPic
 import { Button, Field, TextArea } from "@/components/ui";
 import { hackatimeProjectNames, type PartnerProjectContent } from "@/lib/applications/shared";
 import { feeSeconds, formatHours, listProjectNames, pickedSeconds } from "@/lib/hackatime-shared";
+import { SCREENSHOT_CONFIRM_MISSING } from "@/lib/screenshots/upload";
 
 /** What's typed. The Hackatime projects ticked are kept as a list beside it. */
 type Values = Omit<PartnerProjectContent, "screenshotKey" | "hackatimeProject" | "hackatimeProjects">;
@@ -47,6 +48,8 @@ export function PartnerProjectForm({
   const [screenshot, setScreenshot] = useState<File | null>(null);
   const screenshotError = screenshotSelectionError(screenshot);
   const hasScreenshot = !!saved?.content.screenshotKey;
+  // Ticked again on every save, even when the screenshot from last time is kept.
+  const [confirmed, setConfirmed] = useState(false);
   const errors = state?.errors ?? {};
   const missing = [
     ...(chosen.length ? [] : ["a hackatime project"]),
@@ -54,6 +57,7 @@ export function PartnerProjectForm({
     ...MISSING.filter(([k]) => v[k].trim() === "").map(([, label]) => label),
   ];
   if (!hasScreenshot && !screenshot) missing.push("a screenshot of your project");
+  if (!confirmed) missing.push(SCREENSHOT_CONFIRM_MISSING);
   const text = (key: keyof Values) => ({
     name: key,
     value: v[key],
@@ -106,6 +110,9 @@ export function PartnerProjectForm({
           keeping={hasScreenshot}
           onChange={setScreenshot}
           error={screenshotError ?? errors.screenshot}
+          confirmed={confirmed}
+          onConfirm={setConfirmed}
+          confirmError={errors.ackScreenshot}
         />
         <TextArea label="Description" placeholder="what it is, who it's for, what you're proud of" {...text("description")} />
         <Field label="How'd you hear about us?" placeholder="slack, a friend, a poster…" {...text("heardFrom")} />

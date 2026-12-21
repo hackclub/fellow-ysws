@@ -47,6 +47,10 @@ const schema = z
     UNIFIED_EMAIL_FIELD: blankAsUnset(
       z.string().regex(/^[^{}]+$/, "must be a field name without { or }").default("Email"),
     ),
+    /** The field holding each record's code URL, read to refuse a repository that's already shipped. No braces. */
+    UNIFIED_CODE_URL_FIELD: blankAsUnset(
+      z.string().regex(/^[^{}]+$/, "must be a field name without { or }").default("Code URL"),
+    ),
     /** The field naming the program a record was shipped to. Unset: the program is never read. */
     UNIFIED_PROGRAM_FIELD: blankAsUnset(z.string().regex(/^[^{}]+$/, "must be a field name without { or }").optional()),
     R2_ACCOUNT_ID: z.string().optional(),
@@ -65,6 +69,8 @@ const schema = z
     SLACK_WORKER: z.preprocess((value) => (value === "" ? undefined : value), z.enum(["on", "off"]).default("off")),
     HACKCLUB_AUTH_CLIENT_ID: z.string().min(1, "required (see the OAuth apps section of the README)"),
     HACKCLUB_AUTH_CLIENT_SECRET: z.string().min(1, "required (see the OAuth apps section of the README)"),
+    /** Keeps people's Hackatime access and reads their linked projects in the background (docs/metrics.md). Off by default. */
+    HACKATIME_SYNC: blankAsUnset(z.enum(["on", "off"]).default("off")),
     HACKATIME_CLIENT_ID: z.string().min(1, "required (see the OAuth apps section of the README)"),
     HACKATIME_CLIENT_SECRET: z.string().min(1, "required (see the OAuth apps section of the README)"),
     /** JSON map of key version -> base64 32-byte key, e.g. {"1":"..."} */

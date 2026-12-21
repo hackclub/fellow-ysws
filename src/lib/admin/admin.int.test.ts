@@ -312,7 +312,7 @@ async function shippedShip({ submit = true } = {}) {
     tokens.push(token);
   }
   const input = { codeUrl: "https://github.com/orpheus/proto", playableUrl: "https://proto.example.com", description: "the prototype" };
-  const r = await saveShip(founder, input, screenshotFixture(), {}, { submit, hackatimeToken: tokens[0] });
+  const r = await saveShip(founder, { ...input, ackScreenshot: true }, screenshotFixture(), {}, { submit, hackatimeToken: tokens[0] });
   if (!r.ok) throw new Error(JSON.stringify(r.errors));
   const [row] = await db().select().from(ships).where(eq(ships.applicationId, applicationId));
   return { id: row.id, applicationId, founder, partner: partners[0], tokens, input };
@@ -336,7 +336,7 @@ describe("ship review", () => {
     const { id, founder, partner, tokens, input } = await shippedShip();
     expect(await decideShip(id, "needs_changes", "the playable link is down", "")).toEqual({ ok: true });
     expect((await portalShips(partner.id))!.working).toMatchObject({ status: "needs_changes", message: "the playable link is down" });
-    const r = await saveShip(founder, { ...input, playableUrl: "https://fixed.example.com" }, null, {}, { submit: true, hackatimeToken: tokens[0] });
+    const r = await saveShip(founder, { ...input, playableUrl: "https://fixed.example.com", ackScreenshot: true }, null, {}, { submit: true, hackatimeToken: tokens[0] });
     expect(r).toEqual({ ok: true, status: "submitted", number: 1 });
     expect((await shipFeedRows("submitted")).map((p) => p.id)).toEqual([id]);
     const d = (await getShipDetail(id))!;

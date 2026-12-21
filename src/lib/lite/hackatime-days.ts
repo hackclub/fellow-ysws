@@ -1,6 +1,6 @@
 import "server-only";
 import { hackatime } from "@/lib/auth/providers";
-import { HackatimeUnavailableError } from "@/lib/hackatime";
+import { accessRefused, HackatimeUnavailableError } from "@/lib/hackatime";
 import { LAPSE_HEARTBEAT_TYPE, type Beat, type Span } from "./lapse-time";
 import { addSpanByDay, type Day } from "./time";
 
@@ -31,7 +31,7 @@ export async function fetchSpans(accessToken: string, project: string, from: Dat
   } catch {
     throw new HackatimeUnavailableError();
   }
-  if (res.status === 401) throw new HackatimeUnavailableError("Hackatime access expired — reconnect Hackatime");
+  if (res.status === 401) throw accessRefused();
   if (!res.ok) throw new HackatimeUnavailableError();
   const body = (await res.json().catch(() => null)) as { spans?: unknown } | null;
   if (!body || !Array.isArray(body.spans)) throw new HackatimeUnavailableError();
@@ -69,7 +69,7 @@ export async function fetchLapseBeats(accessToken: string, from: Date, to: Date)
     } catch {
       throw new HackatimeUnavailableError();
     }
-    if (res.status === 401) throw new HackatimeUnavailableError("Hackatime access expired — reconnect Hackatime");
+    if (res.status === 401) throw accessRefused();
     if (!res.ok) throw new HackatimeUnavailableError();
     const body = (await res.json().catch(() => null)) as { heartbeats?: unknown } | null;
     if (!body || !Array.isArray(body.heartbeats)) throw new HackatimeUnavailableError();

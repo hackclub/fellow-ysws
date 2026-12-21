@@ -42,14 +42,15 @@ async function person(projects = [{ name: "big-project", total_seconds: 14 * 360
   return { ...u, token };
 }
 
-const partnerInput = (over: PartnerProjectInput = {}): PartnerProjectInput => ({
+/** What's kept of a partner's project. The screenshot confirmation is asked for and never stored. */
+const partnerContent = {
   hackatimeProject: "side-thing",
   codeUrl: "https://github.com/someone/side-thing",
   playableUrl: "https://side-thing.example.com",
   description: "a smaller shipped project",
   heardFrom: "my teammate",
-  ...over,
-});
+};
+const partnerInput = (over: PartnerProjectInput = {}): PartnerProjectInput => ({ ...partnerContent, ackScreenshot: true, ...over });
 
 async function teamOf(partners: number, mode: FeeMode = "each_pays") {
   const founder = await person();
@@ -120,7 +121,7 @@ describe("Partner adds their own project", () => {
     expect(mine).toMatchObject({
       feeMode: "each_pays",
       open: true,
-      project: { seconds: 3 * 3600 + 120, content: partnerInput() },
+      project: { seconds: 3 * 3600 + 120, content: partnerContent },
     });
   });
 
@@ -210,7 +211,7 @@ describe("Submitting in each-pays mode", () => {
       const row = rows.find((m) => m.userId === p.id)!;
       expect(row).toMatchObject({ creditedSeconds: 7200, hackatimeSecondsSnapshot: 3 * 3600 + 120 });
       expect(decrypt(row.contentEnc!, t.memberContentBinding(r.id, p.id))).toEqual({
-        ...partnerInput(), screenshotKey: expect.stringMatching(/^screenshots\//),
+        ...partnerContent, screenshotKey: expect.stringMatching(/^screenshots\//),
       });
     }
   });

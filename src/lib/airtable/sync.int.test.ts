@@ -235,6 +235,7 @@ describe("syncReviewsToAirtable — everyone pays for themselves", () => {
             playableUrl: "https://p.example.com",
             description: `partner ${i}'s project`,
             heardFrom: "a friend",
+            ackScreenshot: true,
           },
           p.token,
           screenshotFixture(),
@@ -338,7 +339,7 @@ describe("syncReviewsToAirtable — ships", () => {
     expect((await addMyHours(founder, "big-project", ft)).ok).toBe(true);
     expect((await addMyHours(partner, "synth", pt)).ok).toBe(true);
     const input = { codeUrl: "https://github.com/orpheus/PROTO-CODE", playableUrl: "https://proto.example.com", description: "PROTO-DESCRIPTION" };
-    const s = await saveShip(founder, input, screenshotFixture(), { [founder.id]: founderHours * H, [partner.id]: partnerHours * H }, { submit, hackatimeToken: ft });
+    const s = await saveShip(founder, { ...input, ackScreenshot: true }, screenshotFixture(), { [founder.id]: founderHours * H, [partner.id]: partnerHours * H }, { submit, hackatimeToken: ft });
     if (!s.ok) throw new Error(JSON.stringify(s.errors));
     const [row] = await db().select().from(ships).where(eq(ships.applicationId, r.id));
     if (review) await decideShip(row.id, review, "fix it", "real prototype");

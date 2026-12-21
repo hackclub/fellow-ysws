@@ -18,6 +18,9 @@ import { portalProgram } from "@/lib/program/team";
 import { portalShips } from "@/lib/prototypes/service";
 import { markShipMessageSeen } from "@/lib/outreach/seen";
 import { db } from "@/db";
+import { DisconnectHackatime } from "@/components/DisconnectHackatime";
+import { hasGrant } from "@/lib/metrics/grants";
+import { disconnectHackatimeAction } from "./actions";
 import { ensureNewcomerChecked } from "@/lib/unified/newcomers";
 
 export const metadata = { title: "Applicant portal — Hack Club Fellows Fund™" };
@@ -37,6 +40,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
     portalShips(user.id),
   ]);
   // Shown once the acceptance letter has been opened, so it never spoils the decision.
+  const connected = await hasGrant(user.id);
   const showProgram = !!program && (program.applicationId !== app?.id || seen);
   // A partner sees only their own submitted project, not their teammates'.
   const ownProject = frozen.find((p) => p.userId === user.id) ?? null;
@@ -109,6 +113,11 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
         {q.program === "left" && (
           <p className="notice" role="status">
             your team left the program.
+          </p>
+        )}
+        {q.hackatime === "disconnected" && (
+          <p className="notice" role="status">
+            hackatime is disconnected. we&apos;ve deleted our access to it.
           </p>
         )}
         {q.deleted && (
@@ -186,6 +195,7 @@ export default async function SubmissionsPage({ searchParams }: PageProps<"/subm
           </>
         )}
 
+        {connected && <DisconnectHackatime action={disconnectHackatimeAction} />}
         <form action="/auth/signout" method="post">
           <button className="text-link" type="submit">
             Sign out

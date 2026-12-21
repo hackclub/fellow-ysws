@@ -6,6 +6,7 @@ import { decrypt, encrypt } from "@/lib/crypto";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { enqueue } from "@/lib/outreach/queue";
 import { userHackatimeIdBinding } from "@/lib/hackatime";
+import { deleteGrant } from "@/lib/metrics/grants";
 import { assertAdmin } from "@/lib/auth/guards";
 import { piiBinding, type UserPii } from "@/lib/auth/session";
 import {
@@ -335,6 +336,7 @@ export async function decide(
         .insert(programBans)
         .values({ userId: banTarget ?? updated[0].userId, applicationId: id })
         .onConflictDoNothing();
+      await deleteGrant(banTarget ?? updated[0].userId, tx);
     }
     // Everyone on the application gets a neutral "check your dashboard" DM (never the outcome).
     const members = await tx

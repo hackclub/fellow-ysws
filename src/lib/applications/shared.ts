@@ -1,6 +1,7 @@
 // Pure application rules shared by the form (client) and the server.
 import { z } from "zod";
 import { MAX_PICKED_PROJECTS, pickedNames } from "@/lib/hackatime-shared";
+import { SCREENSHOT_CONFIRM_ERROR, SCREENSHOT_CONFIRM_MISSING } from "@/lib/screenshots/upload";
 
 export type ApplicationKind = "project" | "aid";
 export type ApplicationStatus = "submitted" | "interview" | "approved" | "rejected_cut" | "rejected_malformed" | "rejected_fraud";
@@ -78,9 +79,19 @@ export function withPicks<T extends Pick<ProjectContent, "hackatimeProject" | "h
 /** Raw partner-project form input. `hackatimeProjects` is every project ticked; `hackatimeProject` alone still works for one. */
 export type PartnerProjectInput = Partial<Record<Exclude<keyof PartnerProjectContent, "screenshotKey" | "hackatimeProjects">, string>> & {
   hackatimeProjects?: string[];
+  /** Ticked under the screenshot field. Required on every save, and never stored. */
+  ackScreenshot?: boolean;
 };
 
 export type PartnerProjectErrors = Partial<Record<Exclude<keyof PartnerProjectInput, "hackatimeProjects"> | "form" | "screenshot", string>>;
+
+/**
+ * The error for a project submitted without the screenshot confirmation, or undefined when it was
+ * ticked. Every path that submits a project asks this, whether or not a new screenshot came with it.
+ */
+export function screenshotConfirmError(ackScreenshot: unknown): string | undefined {
+  return ackScreenshot === true ? undefined : SCREENSHOT_CONFIRM_ERROR;
+}
 
 /**
  * Automatic aid (a team with someone new to Hack Club) asks for no reason and only the video
@@ -110,6 +121,8 @@ export type ApplicationInput = {
   ackNewToHackClub?: boolean;
   ackOnceOnly?: boolean;
   ackVideoContents?: boolean;
+  /** Project applications: ticked under the screenshot field. Required on every submit, and never stored. */
+  ackScreenshot?: boolean;
 };
 
 /** `team` is set when the team changed after the form loaded, so the founder can review it. */
@@ -337,6 +350,7 @@ export function missingItems(input: ApplicationInput, { autoAid = false }: { aut
     if (blank(input.codeUrl)) out.push("a code url");
     if (blank(input.playableUrl)) out.push("a playable url");
     if (blank(input.description)) out.push("a description");
+    if (!input.ackScreenshot) out.push(SCREENSHOT_CONFIRM_MISSING);
   }
   if (blank(input.videoUrl)) out.push("your video link");
   if (input.kind === "aid" && !autoAid) {
@@ -379,7 +393,10 @@ export type ShipContent = {
   screenshotKey?: string;
 };
 
-export type ShipInput = Partial<Record<Exclude<keyof ShipContent, "screenshotKey">, string>>;
+export type ShipInput = Partial<Record<Exclude<keyof ShipContent, "screenshotKey">, string>> & {
+  /** Ticked under the screenshot field. Required to submit, not to save a draft, and never stored. */
+  ackScreenshot?: boolean;
+};
 
 /** `split` errors are keyed by member user id in `splitFor`. */
 export type ShipErrors = Partial<Record<keyof ShipInput | "form" | "screenshot" | "split" | "hackatimeProject", string>> & {

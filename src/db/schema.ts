@@ -499,6 +499,9 @@ export const shipReviews = pgTable(
   ],
 );
 
+export const PROGRAMS = ["fund", "lite"] as const;
+export type Program = (typeof PROGRAMS)[number];
+
 export const funnelStep = pgEnum("funnel_step", [
   "visit",
   "signed_in",
@@ -517,6 +520,8 @@ export const funnelEvents = pgTable(
     anonId: text("anon_id"),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     step: funnelStep("step").notNull(),
+    /** Which program it happened in. Every reader filters on it: Lite people must never look like Fund people. */
+    program: text("program", { enum: PROGRAMS }).notNull().default("fund"),
     /** Non-PII detail: { kind } for submitted, { decision } for decided. */
     meta: jsonb("meta").$type<Record<string, string>>(),
     /** Makes repeated recording idempotent, e.g. one visit per anon id per day. */
@@ -526,6 +531,7 @@ export const funnelEvents = pgTable(
   (t) => [
     index("funnel_step_time_idx").on(t.step, t.createdAt),
     index("funnel_anon_idx").on(t.anonId),
+    check("funnel_events_program_valid", sql`${t.program} IN ('fund', 'lite')`),
   ],
 );
 
@@ -988,5 +994,81 @@ export const liteShopOrders = pgTable(
     check("lite_shop_orders_refund_recorded", sql`(${t.status} = 'refunded') = (${t.refundedAt} IS NOT NULL) AND (${t.refundedAt} IS NULL) = (${t.refundedByUserId} IS NULL)`),
     check("lite_shop_orders_fulfilled_has_date", sql`${t.status} <> 'fulfilled' OR ${t.fulfilledAt} IS NOT NULL`),
     check("lite_shop_orders_waiting_untouched", sql`${t.status} <> 'waiting' OR ${t.fulfilledAt} IS NULL`),
+  ],
+);
+
+// --- Daily metrics, for both programs. See openspec/changes/daily-metrics-and-funnels/design.md and docs/metrics.md. ---
+
+/**
+ * A person's own Hackatime access, kept so their linked projects can be read in the background
+ * (src/lib/metrics/hours-worker.ts). Only written while HACKATIME_SYNC is on. Disconnecting deletes the row.
+ */
+export const hackatimeGrants = pgTable(
+  "hackatime_grants",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The access token. Null once Hackatime has refused it: they have to connect again. */
+    tokenEnc: text("token_enc"),
+    connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+    lastReadAt: timestamp("last_read_at", { withTimezone: true }),
+    nextReadAt: timestamp("next_read_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The next read covers their whole linked history, not just recent days: first read, or a project linked since. */
+    fullRead: boolean("full_read").notNull().default(true),
+    /** Failed reads in a row. */
+    failures: integer("failures").notNull().default(0),
+    needsReconnectAt: timestamp("needs_reconnect_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("hackatime_grants_due_idx").on(t.nextReadAt).where(sql`${t.tokenEnc} IS NOT NULL`),
+    check("hackatime_grants_refused_recorded", sql`(${t.tokenEnc} IS NULL) = (${t.needsReconnectAt} IS NOT NULL)`),
+    check("hackatime_grants_failures_nonneg", sql`${t.failures} >= 0`),
+  ],
+);
+
+/** `all` is a person's time across both programs, with overlaps counted once. */
+export const CODING_SCOPES = ["fund", "lite", "all"] as const;
+export type CodingScope = (typeof CODING_SCOPES)[number];
+
+/** Time a person coded on their linked projects on one UTC day. For metrics only: nothing is ever paid from it. */
+export const codingDays = pgTable(
+  "coding_days",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    program: text("program", { enum: CODING_SCOPES }).notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    seconds: integer("seconds").notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.program, t.day] }),
+    index("coding_days_day_idx").on(t.program, t.day),
+    check("coding_days_program_valid", sql`${t.program} IN ('fund', 'lite', 'all')`),
+    check("coding_days_seconds_range", sql`${t.seconds} >= 0 AND ${t.seconds} <= 86400`),
+  ],
+);
+
+/** Every time a ship was submitted, resubmissions included. Append-only: `submitted_at` on a ship is overwritten, this isn't. */
+export const shipSubmissions = pgTable(
+  "ship_submissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fundShipId: uuid("fund_ship_id").references(() => ships.id, { onDelete: "restrict" }),
+    liteShipId: uuid("lite_ship_id").references(() => liteShips.id, { onDelete: "cascade" }),
+    /** The hours the submission carried. */
+    seconds: integer("seconds").notNull(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull(),
+    /** From before submissions were recorded, on a ship that had been resubmitted: the first date is lost. */
+    estimated: boolean("estimated").notNull().default(false),
+  },
+  (t) => [
+    index("ship_submissions_time_idx").on(t.submittedAt),
+    index("ship_submissions_fund_idx").on(t.fundShipId),
+    index("ship_submissions_lite_idx").on(t.liteShipId),
+    check("ship_submissions_one_ship", sql`(${t.fundShipId} IS NULL) <> (${t.liteShipId} IS NULL)`),
+    check("ship_submissions_seconds_nonneg", sql`${t.seconds} >= 0`),
   ],
 );

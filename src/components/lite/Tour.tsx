@@ -1,5 +1,6 @@
 "use client";
 
+import { HackatimeNotice } from "@/components/HackatimeNotice";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { tourSeenAction } from "@/app/lite/actions";
@@ -221,9 +222,12 @@ export function Tour() {
         </div>
         <div className="tour-actions" inert={asking}>
           {step.id === "fuse" && !at.canNext && (
-            <a href={CONNECT} className="tour-button">
-              Connect Hackatime
-            </a>
+            <>
+              <a href={CONNECT} className="tour-button">
+                Connect Hackatime
+              </a>
+              <HackatimeNotice className="tour-count" />
+            </>
           )}
           {at.canNext && (
             <button type="button" className="tour-button" onClick={next}>

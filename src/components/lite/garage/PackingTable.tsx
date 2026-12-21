@@ -7,6 +7,7 @@ import { Button, Field, TextArea } from "@/components/ui";
 import { formatHours } from "@/lib/hackatime-shared";
 import { formatCoins } from "@/lib/lite/coins";
 import type { LiteShipErrors, ShipFormView } from "@/lib/lite/ships";
+import { SCREENSHOT_CONFIRM_ERROR, SCREENSHOT_CONFIRM_MISSING } from "@/lib/screenshots/upload";
 import { setBoxDraft } from "./draft";
 
 // The packing table: the owner's next ship, packed in four stages instead of one stacked form.
@@ -14,11 +15,11 @@ import { setBoxDraft } from "./draft";
 // is and how it is checked haven't changed. See openspec/changes/lite-hq-garage/design.md decision 9.
 
 type Values = { codeUrl: string; playableUrl: string; description: string };
-type FieldKey = keyof Values | "screenshot";
+type FieldKey = keyof Values | "screenshot" | "ackScreenshot";
 
 export const STAGES = [
   { id: "links", title: "The links", fields: ["codeUrl", "playableUrl"] },
-  { id: "photo", title: "The photo", fields: ["screenshot"] },
+  { id: "photo", title: "The photo", fields: ["screenshot", "ackScreenshot"] },
   { id: "label", title: "The label", fields: ["description"] },
   { id: "seal", title: "Seal and send", fields: [] },
 ] as const satisfies readonly { id: string; title: string; fields: readonly FieldKey[] }[];
@@ -28,6 +29,7 @@ const MISSING: Record<FieldKey, string> = {
   codeUrl: "add the link to your code",
   playableUrl: "add a link where we can try it",
   screenshot: "add a screenshot of your project",
+  ackScreenshot: SCREENSHOT_CONFIRM_ERROR,
   description: "say what it is and what changed",
 };
 
@@ -41,6 +43,8 @@ export function PackingTable({ projectId, projectName = "", form, hackatimeConne
   const [state, action, pending] = useActionState<LiteShipState, FormData>(saveLiteShipAction, null);
   const [v, setV] = useState<Values>({ codeUrl: form.content.codeUrl, playableUrl: form.content.playableUrl, description: form.content.description });
   const [screenshot, setScreenshot] = useState<File | null>(null);
+  // Needed to send, not to keep a draft, so it never holds up a stage. Ticked again for every ship.
+  const [confirmed, setConfirmed] = useState(false);
   const [stage, setStage] = useState(0);
   /** Stages the owner has tried to leave: their empty fields now say so. */
   const [tried, setTried] = useState<number[]>([]);
@@ -142,7 +146,15 @@ export function PackingTable({ projectId, projectName = "", form, hackatimeConne
         <fieldset className="pack-stage stack" hidden={stage !== 1}>
           <legend>{STAGES[1].title}</legend>
           <p className="small muted">one picture of the project as it is now.</p>
-          <ScreenshotField currentUrl={form.screenshotUrl} keeping={hasScreenshot} onChange={setScreenshot} error={error("screenshot", 1)} />
+          <ScreenshotField
+            currentUrl={form.screenshotUrl}
+            keeping={hasScreenshot}
+            onChange={setScreenshot}
+            error={error("screenshot", 1)}
+            confirmed={confirmed}
+            onConfirm={setConfirmed}
+            confirmError={confirmed ? undefined : server.ackScreenshot}
+          />
         </fieldset>
 
         <fieldset className="pack-stage stack" hidden={stage !== 2}>
@@ -177,6 +189,11 @@ export function PackingTable({ projectId, projectName = "", form, hackatimeConne
               connect hackatime at the fuse box before you send: we re-read your days for every ship.
             </p>
           )}
+          {!cantSend && !confirmed && (
+            <p className="notice small" role="status" data-testid="pack-needs-confirm">
+              to send it, go back to the photo and tick {SCREENSHOT_CONFIRM_MISSING}. a draft keeps without it.
+            </p>
+          )}
           {server.form && (
             <p className="field-error" role="alert">
               {server.form}
@@ -196,7 +213,7 @@ export function PackingTable({ projectId, projectName = "", form, hackatimeConne
           ) : (
             <>
               {!cantSend && (
-                <Button type="submit" name="intent" value="submit" disabled={pending || incomplete}>
+                <Button type="submit" name="intent" value="submit" disabled={pending || incomplete || !confirmed}>
                   {pending && intent === "submit" ? "Sending…" : `Send ship #${form.number}`}
                 </Button>
               )}

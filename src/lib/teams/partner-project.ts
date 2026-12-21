@@ -1,9 +1,10 @@
 import "server-only";
-import { hackatimeProjectNames, validatePartnerProject, withPicks, type PartnerProjectErrors, type PartnerProjectInput } from "@/lib/applications/shared";
+import { hackatimeProjectNames, screenshotConfirmError, validatePartnerProject, withPicks, type PartnerProjectErrors, type PartnerProjectInput } from "@/lib/applications/shared";
 import { fetchHackatimeId, fetchProjects, HackatimeUnavailableError } from "@/lib/hackatime";
 import { readPicks } from "@/lib/hackatime-shared";
 import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
 import { SCREENSHOT_REQUIRED } from "@/lib/screenshots/upload";
+import { repoTakenError } from "@/lib/unified/lookup";
 import { savePartnerProject } from "./service";
 
 export type PartnerProjectResult = { ok: true } | { ok: false; errors: PartnerProjectErrors };
@@ -27,6 +28,11 @@ export async function savePartnerProjectFromForm(
   const checked = validatePartnerProject(input);
   if (!checked.ok) return checked;
   let content = checked.value;
+  const unconfirmed = screenshotConfirmError(input.ackScreenshot);
+  if (unconfirmed) return { ok: false, errors: { ackScreenshot: unconfirmed } };
+  // A repository that's already in the unified database can't be used. If it can't be asked, the save goes on.
+  const taken = await repoTakenError(content.codeUrl);
+  if (taken) return { ok: false, errors: { codeUrl: taken } };
   if (!hackatimeToken) {
     return { ok: false, errors: { hackatimeProject: "reconnect hackatime so we can confirm your hours, then save again" } };
   }

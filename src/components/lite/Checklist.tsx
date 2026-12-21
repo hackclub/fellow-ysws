@@ -1,4 +1,5 @@
 import { dismissChecklistAction } from "@/app/lite/actions";
+import { HackatimeNotice } from "@/components/HackatimeNotice";
 import type { Checklist as ChecklistData } from "@/lib/lite/checklist";
 
 /** The getting-started checklist. Each step is ticked from what the participant has done, never by hand. */
@@ -29,6 +30,7 @@ export function Checklist({ list }: { list: ChecklistData }) {
               )}
               <span className="visually-hidden">{step.done ? " (done)" : " (not done yet)"}</span>
               {!step.done && <span className="checklist-hint">{step.hint}</span>}
+              {!step.done && step.id === "hackatime" && <HackatimeNotice className="checklist-hint" />}
             </span>
           </li>
         ))}

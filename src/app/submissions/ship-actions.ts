@@ -53,7 +53,7 @@ export async function saveShipAction(_prev: ShipState, form: FormData): Promise<
   const submit = form.get("intent") === "submit";
   const r = await saveShip(
     user,
-    { codeUrl: s("codeUrl"), playableUrl: s("playableUrl"), description: s("description") },
+    { codeUrl: s("codeUrl"), playableUrl: s("playableUrl"), description: s("description"), ackScreenshot: form.get("ackScreenshot") === "on" },
     screenshotFromForm(form),
     splitFrom(form),
     { submit, hackatimeToken: submit ? await readHackatimeToken(user.id) : null },
