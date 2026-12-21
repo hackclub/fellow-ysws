@@ -45,6 +45,15 @@ describe("LiteShell", () => {
     }
   });
 
+  it("has no footer once signed in, on any page", () => {
+    for (const path of ["/", "/dashboard", "/projects/new", "/shop", "/projects", "/p/tiny-synth-a1b2c3"]) {
+      const { unmount } = shell(true, path);
+      expect(screen.queryByRole("navigation", { name: "Footer" })).toBeNull();
+      expect(document.querySelector(".site-footer")).toBeNull();
+      unmount();
+    }
+  });
+
   it("puts nothing above the city itself, the join step, the shop or the garage", () => {
     // The shop carries its own way back in its bar, and the garage's way back is its door.
     for (const path of ["/dashboard", "/join", "/shop", "/shop/orders", "/hq"]) {

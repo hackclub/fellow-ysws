@@ -17,7 +17,7 @@ export function liteFooterLinks(fundUrl: string): NavItem[] {
   ];
 }
 
-/** The Fellows Lite header and footer. The header is Lite's alone (and gone once signed in); the footer links to Fellows Fund. */
+/** The Fellows Lite header and footer. The header is Lite's alone; the footer links to Fellows Fund. Both are gone once signed in, so nothing sits around the city. */
 export function LiteShell({
   signedIn,
   isAdmin,
@@ -33,7 +33,7 @@ export function LiteShell({
     <div className="lite">
       <LiteHeader signedIn={signedIn} isAdmin={isAdmin} />
       <TransitionCover>{children}</TransitionCover>
-      <SiteFooter fellows={liteFooterLinks(fundUrl)} source="fellows-lite" />
+      {!signedIn && <SiteFooter fellows={liteFooterLinks(fundUrl)} source="fellows-lite" />}
     </div>
   );
 }

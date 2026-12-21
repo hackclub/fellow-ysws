@@ -6,7 +6,7 @@ import { DEADLINE_LABEL, DEADLINE_LOWER } from "@/lib/applications/deadline";
 import { ACCEPTANCE_RATE, whatIsHackClub } from "./compare";
 
 /** Shown above the headline. */
-export const eyebrow = `Ten weeks. Funded. ${ACCEPTANCE_RATE} acceptance rate.`;
+export const eyebrow = `Ten weeks. Funded. Free.`;
 
 /** Shown under the apply button while applications are open. */
 export const applyBy = `Apply by ${DEADLINE_LABEL}.`;
@@ -31,17 +31,17 @@ export const stripPhotos: { src?: string; alt: string }[] = Array.from({ length:
 }));
 
 export const whyFellows = [
-  "ten weeks is long enough to build something real.",
-  "you get a mentor, funding, and guidance in your field.",
+  "free mentorship and connections.",
+  "10 weeks is enough to kickstart something real",
   "the last week is a fully funded trip to san francisco, where you pitch to investors.",
-  `it is selective. ${ACCEPTANCE_RATE} of applicants are accepted.`,
-  "you can bring up to 3 partners.",
+  `it is selective, meaning you will be surrounded with some of the best teen entrepreneurs globally.`,
+  "your friends can tag along to build with you. ",
 ];
 
 export const howItWorks: LandingStep[] = [
   {
     eyebrow: "To apply",
-    title: "A project + 2 hours™ per person",
+    title: "submit a project",
     body: `pick a project you have worked on, record a one-minute video, and apply. new to Hack Club? ask for financial aid instead. applications close ${DEADLINE_LOWER}.`,
   },
   {
@@ -67,7 +67,7 @@ export const faq: AccordionEntry[] = [
   },
   {
     question: "How selective is it?",
-    answer: `very. about ${ACCEPTANCE_RATE} of applicants are accepted, and some are invited to a short interview first.`,
+    answer: `about ${ACCEPTANCE_RATE} of applicants are accepted, and some are invited to a short interview first.`,
   },
   {
     question: "Am I too early?",
