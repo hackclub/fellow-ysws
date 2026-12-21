@@ -6,7 +6,7 @@ import { after } from "next/server";
 import type { ShipInput } from "@/lib/applications/shared";
 import { safeNext } from "@/lib/auth/flow-cookie";
 import { deliverDue } from "@/lib/lite/ari-review";
-import { readHackatimeToken } from "@/lib/hackatime";
+import { clearHackatimeToken, readHackatimeToken } from "@/lib/hackatime";
 import { liteActionUser } from "@/lib/lite/guards";
 import { dismissChecklist, markTourSeen } from "@/lib/lite/onboarding";
 import { addLapseEntry, deleteLapseEntry, type LapseErrors } from "@/lib/lite/log";
@@ -14,6 +14,7 @@ import { joinLite } from "@/lib/lite/participants";
 import type { PanelId } from "@/lib/lite/garage/room";
 import { addHackatimeLinks, createProject, setActiveProject, setProjectHidden, updateProject, type ProjectErrors } from "@/lib/lite/projects";
 import { saveLiteShip, type LiteShipErrors } from "@/lib/lite/ships";
+import { deleteGrant } from "@/lib/metrics/grants";
 import { screenshotFromForm } from "@/lib/screenshots/upload";
 
 // Server actions for Lite participants. Redirect paths are as the Lite host serves them.
@@ -46,6 +47,15 @@ export async function joinAction(_prev: JoinState, form: FormData): Promise<Join
   const r = await joinLite(user, str(form, "timezone"));
   if (!r.ok) return { error: r.error };
   redirect(safeNext(str(form, "next"), "/dashboard"));
+}
+
+/** Forgets their Hackatime access, for both programs. Hours already counted stay. */
+export async function disconnectHackatimeAction() {
+  const user = await liteActionUser();
+  if (!user) redirect("/");
+  await deleteGrant(user.id);
+  await clearHackatimeToken();
+  redirect("/dashboard");
 }
 
 export type ProjectState = { errors: ProjectErrors } | null;
@@ -123,7 +133,7 @@ export async function saveLiteShipAction(_prev: LiteShipState, form: FormData): 
   if (!user) return { errors: { form: EXPIRED } };
   const projectId = str(form, "projectId") ?? "";
   const submit = form.get("intent") === "submit";
-  const input: ShipInput = { codeUrl: str(form, "codeUrl"), playableUrl: str(form, "playableUrl"), description: str(form, "description") };
+  const input: ShipInput = { codeUrl: str(form, "codeUrl"), playableUrl: str(form, "playableUrl"), description: str(form, "description"), ackScreenshot: form.get("ackScreenshot") === "on" };
   const r = await saveLiteShip(user, projectId, input, screenshotFromForm(form), {
     submit,
     hackatimeToken: submit ? await readHackatimeToken(user.id) : null,

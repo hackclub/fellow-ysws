@@ -54,6 +54,30 @@ describe("Lite host", () => {
   });
 });
 
+describe("Lite host: the anonymous id", () => {
+  const on = () => (process.env.LITE_APP_URL = LITE);
+
+  it("is made on a first page visit, passed to that same request, and kept after", () => {
+    on();
+    const first = proxy(request(`${LITE}/`));
+    const id = /^ff_anon=([^;]+)/.exec(first.headers.get("set-cookie") ?? "")?.[1];
+    expect(id).toBeTruthy();
+    expect(first.headers.get("x-middleware-request-x-ff-anon")).toBe(id);
+    expect(first.headers.get("set-cookie")).not.toMatch(/domain=/i);
+    expect(new URL(rewrite(first)!).pathname).toBe("/lite");
+    const again = proxy(request(`${LITE}/projects`, { cookie: ANON }));
+    expect(again.headers.get("set-cookie")).toBeNull();
+    expect(new URL(rewrite(again)!).pathname).toBe("/lite/projects");
+  });
+
+  it("is not made for sign-in, webhooks or the admin redirect", () => {
+    on();
+    for (const path of ["/auth/callback?code=x", "/api/webhooks/ari", "/admin"]) {
+      expect(proxy(request(`${LITE}${path}`)).headers.get("set-cookie")).toBeNull();
+    }
+  });
+});
+
 describe("Fund host", () => {
   it("answers not found for Lite paths, with Lite on or off", () => {
     for (const lite of [LITE, undefined]) {

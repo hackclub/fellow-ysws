@@ -83,7 +83,7 @@ const synced = async (p: Person, now: Date) => {
 const stored = async (p: Person) => (await getParticipant(p.id))!.activeProjectId;
 const forget = (p: Person) => db().update(liteParticipants).set({ activeProjectId: null }).where(eq(liteParticipants.userId, p.id));
 const content = { codeUrl: "https://github.com/orpheus/synth", playableUrl: "https://synth.example.com", description: "GARAGE-SHIP" };
-const submit = (p: Person, projectId: string, now: Date) => ships.saveLiteShip(p, projectId, content, screenshotFixture(), { submit: true, hackatimeToken: p.token }, now);
+const submit = (p: Person, projectId: string, now: Date) => ships.saveLiteShip(p, projectId, { ...content, ackScreenshot: true }, screenshotFixture(), { submit: true, hackatimeToken: p.token }, now);
 
 describe("the active project", () => {
   it("is the project just created", async () => {

@@ -34,6 +34,7 @@ export const projectInput: ApplicationInput = {
   description: "PLAINTEXT-DESCRIPTION",
   videoUrl: "https://youtu.be/dQw4w9WgXcQ",
   heardFrom: "slack",
+  ackScreenshot: true,
 };
 
 export const aidInput: ApplicationInput = {

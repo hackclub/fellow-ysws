@@ -8,6 +8,7 @@ import { piiBinding, type UserPii } from "@/lib/auth/session";
 import type { PartnerProjectContent } from "@/lib/applications/shared";
 import { lockUser, type Tx } from "@/lib/locks";
 import { teamNewcomers } from "@/lib/unified/newcomers";
+import { linkedMore } from "@/lib/metrics/grants";
 
 // Team lifecycle (see openspec/changes/team-applications/design.md):
 //   open (locked_at NULL) --submit--> locked --"Needs changes"--> open again
@@ -39,7 +40,7 @@ type TeamRow = typeof teams.$inferSelect;
 type Conn = Db | Tx;
 
 const tokenBinding = (teamId: string) => ({ table: "teams", column: "invite_token_enc", rowId: teamId });
-const draftBinding = (memberRowId: number) => ({ table: "team_members", column: "project_enc", rowId: String(memberRowId) });
+export const partnerProjectBinding = (memberRowId: number) => ({ table: "team_members", column: "project_enc", rowId: String(memberRowId) });
 const draftHackatimeBinding = (memberRowId: number) => ({
   table: "team_members",
   column: "project_hackatime_id_enc",
@@ -151,7 +152,7 @@ async function toView(conn: Conn, team: TeamRow, viewerId: string): Promise<Team
   const readyPartnerIds: string[] = [];
   const partnersMissingScreenshots: string[] = [];
   for (const row of partnersWithDrafts) {
-    const content = decrypt<PartnerProjectContent>(row.projectEnc!, draftBinding(row.id));
+    const content = decrypt<PartnerProjectContent>(row.projectEnc!, partnerProjectBinding(row.id));
     (content.screenshotKey ? readyPartnerIds : partnersMissingScreenshots).push(row.userId);
   }
   return {
@@ -363,7 +364,7 @@ export async function getMyPartnerProject(userId: string): Promise<PartnerProjec
     open: isOpen(row.team),
     project:
       m.projectEnc && m.projectSeconds !== null && m.projectSavedAt
-        ? { content: decrypt<PartnerProjectContent>(m.projectEnc, draftBinding(m.id)), seconds: m.projectSeconds, savedAt: m.projectSavedAt }
+        ? { content: decrypt<PartnerProjectContent>(m.projectEnc, partnerProjectBinding(m.id)), seconds: m.projectSeconds, savedAt: m.projectSavedAt }
         : null,
   };
 }
@@ -394,19 +395,20 @@ export async function savePartnerProject(
     if (!team || !isOpen(team)) return { ok: false, reason: "locked" } as const;
     if (team.feeMode !== "each_pays") return { ok: false, reason: "founder_pays" } as const;
     const screenshotKey = uploaded ?? (m.projectEnc
-      ? decrypt<PartnerProjectContent>(m.projectEnc, draftBinding(m.id)).screenshotKey
+      ? decrypt<PartnerProjectContent>(m.projectEnc, partnerProjectBinding(m.id)).screenshotKey
       : undefined);
     if (!screenshotKey) return { ok: false, reason: "screenshot_required" } as const;
     await tx
       .update(teamMembers)
       .set({
-        projectEnc: encrypt({ ...content, screenshotKey }, draftBinding(m.id)),
+        projectEnc: encrypt({ ...content, screenshotKey }, partnerProjectBinding(m.id)),
         projectSeconds: hours.seconds,
         projectHackatimeIdEnc: encrypt(hours.hackatimeId, draftHackatimeBinding(m.id)),
         projectSavedAt: new Date(),
       })
       .where(eq(teamMembers.id, m.id));
     await bump(tx, team.id);
+    await linkedMore(user.id, tx);
     return { ok: true } as const;
   });
 }
@@ -545,7 +547,7 @@ export async function teamForSubmit(
       project:
         r.projectEnc && r.projectSeconds !== null && r.projectSavedAt && r.projectHackatimeIdEnc
           ? {
-              content: decrypt<PartnerProjectContent>(r.projectEnc, draftBinding(r.id)),
+              content: decrypt<PartnerProjectContent>(r.projectEnc, partnerProjectBinding(r.id)),
               seconds: r.projectSeconds,
               savedAt: r.projectSavedAt,
               hackatimeId: decrypt<string>(r.projectHackatimeIdEnc, draftHackatimeBinding(r.id)),

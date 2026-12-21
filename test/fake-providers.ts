@@ -25,6 +25,8 @@ export const fake = {
   unifiedEmails: new Set<string>(),
   /** What the program field holds on a person's record (lowercase email → cell). Only sent when asked for. */
   unifiedPrograms: new Map<string, unknown>(),
+  /** Approved projects in the fake unified table: the code URL as typed there → what its program field holds. */
+  unifiedRepos: new Map<string, unknown>(),
   /** Set to make every unified lookup fail with this status until cleared. */
   unifiedFailStatus: null as number | null,
   /** Set to make every unified lookup throw, as if the network were down. */
@@ -32,7 +34,7 @@ export const fake = {
   /** Set to make every unified lookup answer 200 with a body that has no `records`. */
   unifiedMalformed: false,
   /** Every request made to the unified table. */
-  unifiedCalls: [] as { method: string; formula: string | null; fields: string[]; maxRecords: string | null }[],
+  unifiedCalls: [] as { method: string; formula: string | null; fields: string[]; maxRecords: string | null; pageSize?: string | null }[],
   /** Fake Slack: the token owner, opened conversations and posted messages. */
   slack: {
     ownerId: "UADMIN",
@@ -91,6 +93,7 @@ export const fake = {
     this.airtableFailStatus = null;
     this.unifiedEmails.clear();
     this.unifiedPrograms.clear();
+    this.unifiedRepos.clear();
     this.unifiedFailStatus = null;
     this.unifiedDown = false;
     this.unifiedMalformed = false;
@@ -172,12 +175,27 @@ async function handle(input: RequestInfo | URL, init?: RequestInit): Promise<Res
       formula,
       fields: url.searchParams.getAll("fields[]"),
       maxRecords: url.searchParams.get("maxRecords"),
+      ...(url.searchParams.has("pageSize") ? { pageSize: url.searchParams.get("pageSize") } : {}),
     });
     if (fake.unifiedDown) throw new TypeError("network down");
     if (auth !== "pat-unified") return json({ error: { type: "AUTHENTICATION_REQUIRED" } }, 401);
     if (req.method !== "GET") return json({ error: { type: "INVALID_PERMISSIONS" } }, 403);
     if (fake.unifiedFailStatus) return json({ error: { type: "ERROR" } }, fake.unifiedFailStatus);
     if (fake.unifiedMalformed) return json({ ok: true });
+    // The repository lookup: every record whose code URL contains the needle, whatever follows it.
+    const find = /^FIND\('((?:[^'\\]|\\.)*)', LOWER\(\{([^{}]+)\}\)\) > 0$/.exec(formula ?? "");
+    if (find) {
+      const needle = find[1].replace(/\\(.)/g, "$1");
+      const asked = url.searchParams.getAll("fields[]");
+      const records = [...fake.unifiedRepos]
+        .filter(([codeUrl]) => codeUrl.toLowerCase().includes(needle))
+        .map(([codeUrl, program], i) => {
+          const fields: Record<string, unknown> = { [find[2]]: codeUrl };
+          for (const f of asked) if (f !== find[2] && program != null) fields[f] = program;
+          return { id: `recUNIFIEDREPO${String(i).padStart(3, "0")}`, fields };
+        });
+      return json({ records });
+    }
     // Like Airtable: a string literal in single quotes, with \' and \\ escaped.
     const m = /^LOWER\(TRIM\(\{([^{}]+)\}\)\) = '((?:[^'\\]|\\.)*)'$/.exec(formula ?? "");
     if (!m) return json({ error: { type: "INVALID_FILTER_BY_FORMULA" } }, 422);

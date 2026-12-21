@@ -7,6 +7,7 @@ import { currentAnonId, linkAnonToUser, recordFunnelEvent } from "@/lib/funnel";
 import { enqueue } from "@/lib/outreach/queue";
 import { encrypt, safeEqual } from "@/lib/crypto";
 import { clearHackatimeToken, fetchHackatimeId, saveHackatimeToken, userHackatimeIdBinding } from "@/lib/hackatime";
+import { saveGrant } from "@/lib/metrics/grants";
 import { safeNext, saveFlow, takeFlow } from "./flow-cookie";
 import { fetchHackClubProfile, hackatime, hackclub } from "./providers";
 import { createSession, getCurrentUser, upsertUser } from "./session";
@@ -84,6 +85,7 @@ export async function finishHackatime(params: URLSearchParams): Promise<string> 
     return `${back}?hackatime=failed`;
   }
   await saveHackatimeToken(user.id, accessToken);
+  await saveGrant(user.id, accessToken);
   const hackatimeId = await fetchHackatimeId(accessToken);
   await db()
     .update(users)

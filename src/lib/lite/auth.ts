@@ -8,14 +8,16 @@ import { fetchHackClubProfile, hackatime, hackclub } from "@/lib/auth/providers"
 import { createSession, destroySession, getCurrentUser, upsertUser } from "@/lib/auth/session";
 import { encrypt, randomToken, safeEqual } from "@/lib/crypto";
 import { env } from "@/lib/env";
+import { currentAnonId, linkAnonToUser, recordFunnelEvent } from "@/lib/funnel";
 import { clearHackatimeToken, fetchHackatimeId, saveHackatimeToken, userHackatimeIdBinding } from "@/lib/hackatime";
+import { saveGrant } from "@/lib/metrics/grants";
 import { shippable } from "./address";
 import { saveCheckout } from "./checkout";
 import { requireLite } from "./config";
 
 // Fellows Lite's own sign-in. It reuses the shared session, cookie and profile helpers, but talks to
 // the providers with redirect addresses on the Lite host, returns to Lite pages, and never queues
-// Fund's welcome message or records Fund funnel events.
+// Fund's welcome message. What it records in the funnel is marked as Lite's.
 // Paths are as the Lite host serves them: the flow cookie's /auth path covers /auth/start and /auth/callback.
 
 const HOME = "/dashboard";
@@ -52,6 +54,9 @@ export async function finishLiteSignIn(params: URLSearchParams): Promise<string>
   const profile = await fetchHackClubProfile(tokens.accessToken());
   const { id } = await upsertUser(profile);
   await createSession(id);
+  const anonId = await currentAnonId();
+  if (anonId) await linkAnonToUser(anonId, id);
+  await recordFunnelEvent("signed_in", { program: "lite", userId: id, anonId, dedupeKey: `signed_in:${id}` });
   return flow.next;
 }
 
@@ -141,6 +146,7 @@ export async function finishLiteHackatime(params: URLSearchParams): Promise<stri
     return withFlag(back, "failed");
   }
   await saveHackatimeToken(user.id, accessToken);
+  await saveGrant(user.id, accessToken);
   const hackatimeId = await fetchHackatimeId(accessToken);
   await db()
     .update(users)
@@ -149,6 +155,7 @@ export async function finishLiteHackatime(params: URLSearchParams): Promise<stri
       ...(hackatimeId ? { hackatimeIdEnc: encrypt(hackatimeId, userHackatimeIdBinding(user.id)) } : {}),
     })
     .where(eq(users.id, user.id));
+  await recordFunnelEvent("hackatime_connected", { program: "lite", userId: user.id, dedupeKey: `hackatime_connected:${user.id}` });
   return back;
 }
 

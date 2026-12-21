@@ -28,6 +28,7 @@ export async function savePartnerProjectAction(_prev: PartnerProjectState, form:
     playableUrl: s("playableUrl"),
     description: s("description"),
     heardFrom: s("heardFrom"),
+    ackScreenshot: form.get("ackScreenshot") === "on",
   };
   const r = await savePartnerProjectFromForm(user, input, await readHackatimeToken(user.id), screenshotFromForm(form));
   if (!r.ok) return { errors: r.errors };

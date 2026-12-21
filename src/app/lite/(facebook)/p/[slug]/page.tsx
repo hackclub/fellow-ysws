@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { FbBox } from "@/components/lite/facebook/FacebookFrame";
 import { LikeButton } from "@/components/lite/facebook/LikeButton";
 import { Journal } from "@/components/lite/Journal";
+import { recordVisit } from "@/lib/funnel";
 import { requireLite } from "@/lib/lite/config";
 import { feedDate, likeView, releasesLabel } from "@/lib/lite/feed";
 import { publicProject } from "@/lib/lite/public";
@@ -24,6 +25,7 @@ export default async function PublicProjectPage({ params }: Props) {
   const viewer = await liteViewer();
   const project = await publicProject((await params).slug, viewer.id);
   if (!project) notFound();
+  await recordVisit("lite");
   const latest = project.ships[0];
   const first = project.ships[project.ships.length - 1];
   return (

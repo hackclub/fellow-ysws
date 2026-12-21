@@ -1,8 +1,9 @@
 "use client";
 
-import { Field } from "@/components/ui";
+import { Checkbox, Field } from "@/components/ui";
 import {
   MAX_SCREENSHOT_BYTES,
+  SCREENSHOT_CONFIRM_LABEL,
   SCREENSHOT_FORMAT_ERROR,
   SCREENSHOT_SIZE_ERROR,
   SCREENSHOT_TYPES,
@@ -20,11 +21,18 @@ export function ScreenshotField({
   keeping,
   error,
   onChange,
+  confirmed,
+  onConfirm,
+  confirmError,
 }: {
   currentUrl?: string | null;
   keeping: boolean;
   error?: string;
   onChange: (file: File | null) => void;
+  /** Whether they've ticked that the screenshot shows the project running. Sent as `ackScreenshot`. */
+  confirmed: boolean;
+  onConfirm: (confirmed: boolean) => void;
+  confirmError?: string;
 }) {
   return (
     <div className="stack-sm">
@@ -44,6 +52,9 @@ export function ScreenshotField({
         error={error}
         onChange={(event) => onChange(event.currentTarget.files?.[0] ?? null)}
       />
+      <Checkbox name="ackScreenshot" checked={confirmed} onChange={(event) => onConfirm(event.currentTarget.checked)} error={confirmError}>
+        {SCREENSHOT_CONFIRM_LABEL}
+      </Checkbox>
     </div>
   );
 }

@@ -22,7 +22,10 @@ Object.assign(process.env, {
   UNIFIED_APP_NAME: "",
   UNIFIED_TABLE_NAME: "",
   UNIFIED_EMAIL_FIELD: "",
+  UNIFIED_CODE_URL_FIELD: "",
   UNIFIED_PROGRAM_FIELD: "",
+  // Off unless a test turns it on, whatever a real .env says.
+  HACKATIME_SYNC: "off",
   // Never the real Slack: test/fake-providers.ts answers this host.
   SLACK_API_URL: "https://slack.test/api",
   SLACK_USER_TOKEN: "xoxp-test",

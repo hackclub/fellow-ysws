@@ -35,7 +35,7 @@ const pct = (n: number, d: number) => (d === 0 ? null : Math.round((n / d) * 100
 export async function funnelReport(from: Date, to: Date): Promise<FunnelReport> {
   await assertAdmin();
   const person = sql`COALESCE(user_id::text, anon_id)`;
-  const range = sql`created_at >= ${from.toISOString()} AND created_at < ${to.toISOString()}`;
+  const range = sql`program = 'fund' AND created_at >= ${from.toISOString()} AND created_at < ${to.toISOString()}`;
 
   const byStep = await db().execute<{ step: FunnelStepName; people: string }>(
     sql`SELECT step, COUNT(DISTINCT ${person}) AS people FROM funnel_events WHERE ${range} GROUP BY step`,

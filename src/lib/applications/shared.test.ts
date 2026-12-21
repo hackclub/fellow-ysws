@@ -220,8 +220,15 @@ describe("missingItems", () => {
     expect(missingItems({ kind: "project", playableUrl: "x", description: "y", heardFrom: "z" })).toEqual([
       "a hackatime project",
       "a code url",
+      "the screenshot confirmation",
       "your video link",
     ]);
+  });
+
+  it("asks a project for the screenshot confirmation, and aid for none", () => {
+    expect(missingItems({ ...project, ackScreenshot: false })).toEqual(["the screenshot confirmation"]);
+    expect(missingItems({ ...project, ackScreenshot: true })).toEqual([]);
+    expect(missingItems({ ...aid, ackScreenshot: false })).toEqual([]);
   });
 
   it("counts unchecked acknowledgements on the aid path", () => {
@@ -239,7 +246,7 @@ describe("missingItems", () => {
   });
 
   it("is empty when complete", () => {
-    expect(missingItems(project)).toEqual([]);
+    expect(missingItems({ ...project, ackScreenshot: true })).toEqual([]);
     expect(missingItems(aid)).toEqual([]);
   });
 });

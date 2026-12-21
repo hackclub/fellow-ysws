@@ -1,3 +1,4 @@
+import { HackatimeNotice } from "@/components/HackatimeNotice";
 import Link from "next/link";
 import type { ProjectsState } from "@/components/apply/ProjectPicker";
 import { deleteLapseAction, setActiveProjectAction, setHiddenAction } from "@/app/lite/actions";
@@ -113,6 +114,7 @@ export function StartPanel({ projects, others }: { projects: ProjectsState; othe
               Connect Hackatime
             </a>
           </div>
+          <HackatimeNotice />
         </div>
       )}
       {projects.status === "error" && (
@@ -125,6 +127,7 @@ export function StartPanel({ projects, others }: { projects: ProjectsState; othe
               Reconnect Hackatime
             </a>
           </div>
+          <HackatimeNotice />
         </div>
       )}
       {projects.status === "ok" &&
@@ -332,6 +335,7 @@ export function BoardPanel({ projects, activeId, linking = null }: { projects: B
                       Connect Hackatime
                     </a>
                   </div>
+                  <HackatimeNotice />
                 </div>
               )}
               {linking.status === "error" && (
@@ -575,6 +579,7 @@ export function FusePanel({ connected, sync, lastRead }: { connected: boolean; s
               Connect Hackatime
             </a>
           </div>
+          <HackatimeNotice />
         </div>
       )}
       {!sync.ok && sync.reason === "unavailable" && (

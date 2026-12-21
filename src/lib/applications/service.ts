@@ -15,6 +15,7 @@ import {
   teamForSubmit,
   teamFormIsStale,
 } from "@/lib/teams/service";
+import { repoTakenError } from "@/lib/unified/lookup";
 import { newcomerCheckOf, teamNewcomers, type NewcomerCheck } from "@/lib/unified/newcomers";
 import {
   feeSeconds,
@@ -27,6 +28,7 @@ import {
 import { formatHours, readPicks } from "@/lib/hackatime-shared";
 import {
   hackatimeProjectNames,
+  screenshotConfirmError,
   validateApplication,
   withPicks,
   type ApplicationContent,
@@ -38,6 +40,7 @@ import {
 } from "./shared";
 import { cleanupScreenshot, prepareScreenshot } from "@/lib/screenshots/resolve";
 import { SCREENSHOT_REQUIRED } from "@/lib/screenshots/upload";
+import { linkedMore } from "@/lib/metrics/grants";
 import { checkYouTubeVideo } from "./youtube";
 import { APPLICATIONS_CLOSED_ERROR, closedFor } from "./deadline";
 
@@ -209,6 +212,14 @@ export async function submitApplication(
   if (!checked.ok) return checked;
   const { kind } = checked.value;
   let content = checked.value.content;
+  if (kind === "project") {
+    const unconfirmed = screenshotConfirmError(input.ackScreenshot);
+    if (unconfirmed) return { ok: false, errors: { ackScreenshot: unconfirmed } };
+    // A repository that's already in the unified database can't be submitted again. Asked before
+    // anything is read from Hackatime or uploaded. If it can't be asked, the submit goes on.
+    const taken = await repoTakenError((content as ProjectContent).codeUrl);
+    if (taken) return { ok: false, errors: { codeUrl: taken } };
+  }
 
   let snapshot: number | null = null;
   let hackatimeId: string | null = null;
@@ -355,6 +366,7 @@ export async function submitApplication(
         .where(eq(users.id, user.id));
     }
     if (live) await tx.update(applications).set({ supersededById: id }).where(eq(applications.id, live.id));
+    if (kind === "project") await linkedMore(user.id, tx);
     await recordFunnelEvent("submitted", { userId: user.id, meta: { kind }, dedupeKey: `submitted:${id}` }, tx);
     return { ok: true, id };
   }));

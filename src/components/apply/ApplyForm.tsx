@@ -28,6 +28,7 @@ const EMPTY: Values = {
   ackNewToHackClub: false,
   ackOnceOnly: false,
   ackVideoContents: false,
+  ackScreenshot: false,
 };
 
 type Props = {
@@ -266,6 +267,9 @@ function Application({
               keeping={hasScreenshot}
               onChange={setScreenshot}
               error={screenshotError ?? errors.screenshot}
+              confirmed={v.ackScreenshot}
+              onConfirm={set("ackScreenshot")}
+              confirmError={errors.ackScreenshot}
             />
             <TextArea label="Description" placeholder="what it is, who it's for, what you're proud of" {...text("description")} />
             <Field label="How'd you hear about us?" placeholder="slack, a friend, a poster…" {...text("heardFrom")} />

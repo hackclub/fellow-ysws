@@ -169,6 +169,13 @@
       "when": 1797617870226,
       "tag": "0023_apply_before_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797888093234,
+      "tag": "0024_daily_metrics",
+      "breakpoints": true
     }
   ]
 }

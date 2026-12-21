@@ -12,13 +12,19 @@ const TOKEN_MINUTES = 30;
 const binding = (userId: string) => ({ table: "cookie", column: HACKATIME_COOKIE, rowId: userId });
 
 export class HackatimeUnavailableError extends Error {
-  constructor(message = "Hackatime is unavailable right now") {
+  /** Hackatime said this access is no longer valid (a 401), rather than being down. */
+  readonly refused: boolean = false;
+  constructor(message = "Hackatime is unavailable right now", refused = false) {
     super(message);
     this.name = "HackatimeUnavailableError";
+    this.refused = refused;
   }
 }
 
-/** Not stored in the database: kept only in a short-lived encrypted cookie bound to the user. */
+/** What every read throws on a 401. */
+export const accessRefused = () => new HackatimeUnavailableError("Hackatime access expired — reconnect Hackatime", true);
+
+/** What pages read with: kept in a short-lived encrypted cookie bound to the user. */
 export async function saveHackatimeToken(userId: string, accessToken: string) {
   (await cookies()).set(HACKATIME_COOKIE, encrypt({ t: accessToken }, binding(userId)), {
     httpOnly: true,
@@ -55,7 +61,7 @@ export async function fetchProjects(accessToken: string): Promise<HackatimeProje
   } catch {
     throw new HackatimeUnavailableError();
   }
-  if (res.status === 401) throw new HackatimeUnavailableError("Hackatime access expired — reconnect Hackatime");
+  if (res.status === 401) throw accessRefused();
   if (!res.ok) throw new HackatimeUnavailableError();
   const body = (await res.json().catch(() => null)) as { projects?: unknown } | null;
   if (!body || !Array.isArray(body.projects)) throw new HackatimeUnavailableError();
